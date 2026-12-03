@@ -268,20 +268,49 @@ function taskMenu(t) {
 const gRow = g => { const p = prog(g); return `<a class="row" href="#goal/${g.id}"><div class="gt"><b>${esc(g.title)}</b><span class="m">${esc(g.category || '')}${g.end_date ? ' · due ' + g.end_date : ''}${g.status !== 'active' ? ' · ' + g.status : ''}</span>${bar(p, p >= 100 ? 'ok' : '')}</div><span class="pc">${p}%</span></a>`; };
 function tRow(t) {
   const g = t.goal_id && get('goals', t.goal_id), dn = t.status === 'done';
-  return `<div class="row ${dn ? 'dn' : ''} ${t.status === 'cancelled' ? 'cn' : ''}"><button class="ck" data-a="tg" data-id="${t.id}" aria-label="Toggle done">${dn ? '✓' : ''}</button><div class="tt"><b>${esc(t.title)}</b><span class="m">${t.carried_count && !dn ? `<em class="tag">Carried over ×${t.carried_count}</em> ` : ''}${g ? esc(g.title) + ' ' : ''}${t.priority == 3 ? '· High ' : ''}${dn && t.completed_date !== t.due_date ? '· done ' + t.completed_date + ' ' : ''}${t.remind_at ? '· ⏰ ' + toLocal(t.remind_at).slice(11) : ''}</span></div><button class="ic" data-a="tm" data-id="${t.id}" aria-label="Task menu">⋯</button></div>`;
+  return `<div class="row ${dn ? 'dn' : ''} ${t.status === 'cancelled' ? 'cn' : ''}"><button class="ck${U.pop === t.id ? ' pop' : ''}" data-a="tg" data-id="${t.id}" aria-label="Toggle done">${dn ? '✓' : ''}</button><div class="tt"><b>${esc(t.title)}</b><span class="m">${t.carried_count && !dn ? `<em class="tag">Carried over ×${t.carried_count}</em> ` : ''}${g ? esc(g.title) + ' ' : ''}${t.priority == 3 ? '· High ' : ''}${t.is_eod ? '· End of day ' : ''}${dn && t.completed_date !== t.due_date ? '· done ' + t.completed_date + ' ' : ''}${t.remind_at ? '· ⏰ ' + toLocal(t.remind_at).slice(11) : ''}</span></div><button class="ic" data-a="tm" data-id="${t.id}" aria-label="Task menu">⋯</button></div>`;
 }
 const byPri = (a, b) => (b.priority || 2) - (a.priority || 2);
 const dayTasks = d => live('tasks').filter(t => t.status !== 'cancelled' && (t.due_date === d || t.completed_date === d));
 
+const ring = (p, sz, txt = true) => { const r = sz / 2 - 5, c = 2 * Math.PI * r; return `<svg class="rg" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rb"/><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rf${p >= 100 ? ' full' : ''}" style="--c:${c};stroke-dasharray:${c};stroke-dashoffset:${c * (1 - p / 100)}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>${txt ? `<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" class="rt" style="font-size:${Math.round(sz / 4.6)}px">${p}%</text>` : ''}</svg>`; };
+const buzz = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (_) { } };
+function burst() {
+  const o = document.createElement('div'); o.className = 'bst';
+  for (let i = 0; i < 26; i++) { const e = document.createElement('i'), a = Math.random() * 6.28, d = 90 + Math.random() * 150; e.style.cssText = `--x:${Math.cos(a) * d}px;--y:${Math.sin(a) * d - 70}px;background:hsl(${Math.round(Math.random() * 360)} 85% 60%);animation-delay:${Math.random() * .12}s`; o.append(e); }
+  document.body.append(o); setTimeout(() => o.remove(), 1500);
+}
+const LQ = [['weekly', 'Week'], ['monthly', 'Month'], ['quarterly', 'Quarter'], ['annual', 'Year']];
+function endOf(l) { const n = new Date(), y = n.getFullYear(), m = n.getMonth(); let d; if (l === 'weekly') { d = new Date(n); d.setDate(n.getDate() + ((7 - n.getDay()) % 7)); } else if (l === 'monthly') d = new Date(y, m + 1, 0); else if (l === 'quarterly') d = new Date(y, Math.floor(m / 3) * 3 + 3, 0); else d = new Date(y, 11, 31); return ds(d); }
+function quickGoal(pre = {}) { // one field + a period; everything else is optional
+  let lv = LQ.some(x => x[0] === pre.level) ? pre.level : 'weekly', touched = false;
+  const o = document.createElement('div'); o.className = 'ov';
+  o.innerHTML = `<form class="sh"><h3>${pre.parent_id ? 'New sub-goal' : 'New goal'}</h3><input id="qg" placeholder="What do you want to achieve?" autocomplete="off" required><div class="chips">${LQ.map(([k, l]) => `<button type="button" class="chip" data-lv="${k}">${l}</button>`).join('')}</div><label>Finish by<input type="date" id="qd"></label><div class="rw"><button type="button" class="b2" id="qm">More options</button><button class="b1">Add goal</button></div></form>`;
+  document.body.append(o);
+  const cl = () => o.remove(), paint = () => { $$('[data-lv]', o).forEach(b => b.classList.toggle('on', b.dataset.lv === lv)); if (!touched) $('#qd', o).value = endOf(lv); };
+  paint(); setTimeout(() => $('#qg', o).focus(), 60);
+  o.onclick = e => { if (e.target === o) cl(); const b = e.target.closest('[data-lv]'); if (b) { lv = b.dataset.lv; paint(); } };
+  $('#qd', o).onchange = () => touched = true;
+  $('#qm', o).onclick = () => { const v = { ...pre, title: $('#qg', o).value.trim(), level: lv, end_date: $('#qd', o).value || null }; cl(); goalForm(null, v); };
+  $('form', o).onsubmit = e => {
+    e.preventDefault(); const title = $('#qg', o).value.trim(); if (!title) return; const end = $('#qd', o).value || null; cl();
+    const n = mk('goals', { title, level: lv, parent_id: pre.parent_id || null, category: pre.category || 'Personal', priority: 2, start_date: today(), end_date: end, metric: 'complete', target: null, current: 0, weight: 1, status: 'active', sort: live('goals').length, track: false, track_mode: 'daily', freq: 1, rest_days: [] });
+    mk('goal_history', { goal_id: n.id, snapshot: { ...n } }); buzz(8);
+    if (pre.parent_id) { toast('Sub-goal added'); render(true); } else location.hash = '#goal/' + n.id;
+  };
+}
+const qform = (ph, attrs = '') => `<form class="qf" data-qf="task" ${attrs}><input id="qt" placeholder="${ph}" autocomplete="off" enterkeyhint="done"><button class="b1">Add</button></form>`;
 function vHome() {
-  const t0 = today(), ts = dayTasks(t0), dn = ts.filter(t => t.status === 'done').length;
-  const card = (l, n, d, p) => `<section class="card"><div class="ch"><a class="ct" href="#list/${l}">${LN[l]}</a><button class="ic" data-a="add" data-id="${l}" aria-label="Add">＋</button></div><div class="sub">${n} total · ${d} done · ${n - d} left</div>${bar(p, p >= 100 ? 'ok' : '')}<div class="ch" style="margin-top:8px"><span class="m">${p}%</span><a href="#list/${l}" class="m">Open ›</a></div></section>`;
-  const secs = LV.map(l => {
-    if (l === 'daily') return card(l, ts.length, dn, pct(dn, ts.length));
-    const gs = live('goals').filter(g => g.level === l && g.status !== 'archived'), p = gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0;
-    return card(l, gs.length, gs.filter(g => g.status === 'done' || prog(g) >= 100).length, p);
-  }).join('');
-  return `<h1>${new Date().toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' })}</h1><div class="rw"><a class="b1" style="text-align:center" href="#focus">Focus mode</a><a class="b2" style="text-align:center;color:var(--tx)" href="#calendar">Calendar</a></div>${secs}`;
+  const t0 = today(), ts = dayTasks(t0), dn = ts.filter(t => t.status === 'done').length, left = ts.length - dn, p = pct(dn, ts.length), h = new Date().getHours();
+  const open = ts.filter(t => t.status === 'open').sort((a, b) => (b.carried_count > 0) - (a.carried_count > 0) || byPri(a, b)), fin = ts.filter(t => t.status === 'done');
+  const show = [...open, ...fin].slice(0, 8);
+  const streak = Math.max(0, ...live('goals').filter(g => g.track && g.status === 'active' && g.track_mode !== 'weekly').map(g => stats(g).cur));
+  const tiles = LQ.map(([l, n]) => { const gs = live('goals').filter(g => g.level === l && g.status === 'active'), pr = gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0; return `<a class="tile" href="#list/${l}">${ring(pr, 46, false)}<span><b>${n}</b><span class="m">${gs.length ? gs.length + (gs.length > 1 ? ' goals · ' : ' goal · ') + pr + '%' : 'Add a goal'}</span></span></a>`; }).join('');
+  return `<div class="hero"><div><div class="m">${new Date().toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1><div class="m">${!ts.length ? 'Your day is clear — add your first task.' : left ? `${left} left today` : 'All done — great work 🎉'}</div></div>${ring(p, 82)}</div>
+<div class="chips">${streak ? `<a class="chip" href="#consistency" style="color:var(--wn)">🔥 ${streak}</a>` : ''}<a class="chip" href="#focus">Focus</a><a class="chip" href="#calendar">Calendar</a><button class="chip" data-a="add" data-id="weekly">＋ Goal</button></div>
+${show.length ? `<div class="rows">${show.map(tRow).join('')}</div>` : ''}${ts.length > 8 ? `<a href="#list/daily" class="m">See all ${ts.length} ›</a>` : ''}
+${qform('＋ Add a task for today…')}<p class="m" style="margin-top:-4px">Tip: end with ! for high priority, or “tomorrow” to plan ahead.</p>
+<h2>Goals</h2><div class="tiles">${tiles}</div>`;
 }
 function vList(l, d) {
   if (!LV.includes(l)) return vHome();
@@ -293,7 +322,7 @@ function vList(l, d) {
     const sec = (h, a) => a.length ? `<h2>${h}</h2><div class="rows">${a.map(tRow).join('')}</div>` : '';
     return `<div class="ctr"><button class="ic" data-a="day" data-id="${addD(d, -1)}">‹</button><b>${d === today() ? 'Today' : d}</b><button class="ic" data-a="day" data-id="${addD(d, 1)}">›</button></div>
 <div class="card"><div class="ch"><span>${dn} of ${ts.length} done</span><span class="pc">${pct(dn, ts.length)}%</span></div>${bar(pct(dn, ts.length), 'ok')}</div>
-<div class="rw"><button class="b1" data-a="addtask" data-id="${d}">＋ Task</button><button class="b2" data-a="addeod" data-id="${d}">＋ End-of-Day item</button></div>
+${qform('＋ Add a task…', `data-d="${d}"`)}<button class="b2" data-a="addeod" data-id="${d}">＋ End-of-Day item</button>
 ${sec('Carried over', co)}${sec('Tasks', main)}${sec('End-of-Day Review', eod)}${sec('Cancelled', cn)}${!ts.length ? '<p class="m">Nothing planned. Add your first task for this day.</p>' : ''}${d !== today() ? `<a href="#list/daily">Back to today</a>` : ''}`;
   }
   const gs = live('goals').filter(g => g.level === l && (U.gf === 'all' || g.status === U.gf)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
@@ -313,9 +342,9 @@ ${dep && prog(dep) < 100 && dep.status !== 'done' ? `<p class="err">Blocked by: 
 <div class="rw">${leaf && g.metric !== 'complete' && !(g.metric === 'steps' && ts.length) ? `<button class="b2" data-a="gp" data-id="${id}">Update progress</button>` : ''}<button class="b2" data-a="gd" data-id="${id}">${g.status === 'done' ? 'Reopen' : 'Mark done'}</button></div></div>
 ${g.description ? `<p>${esc(g.description)}</p>` : ''}
 <div class="rw"><button class="b2" data-a="ge" data-id="${id}">Edit</button><button class="b2" data-a="gs" data-id="${id}">Split into parts</button><button class="b2" data-a="gpz" data-id="${id}">${g.status === 'paused' ? 'Resume' : 'Pause'}</button><button class="b2" data-a="gar" data-id="${id}">${g.status === 'archived' ? 'Unarchive' : 'Archive'}</button></div>
-<h2>Parts</h2><div class="rows">${kids.map(k => `<div class="row"><a class="gt" href="#goal/${k.id}" style="color:var(--tx)"><b>${esc(k.title)}</b><span class="m">${k.level}${k.weight != 1 ? ' · weight ' + k.weight : ''}</span>${bar(prog(k))}</a><span class="pc">${prog(k)}%</span><button class="ic" data-a="up" data-id="${k.id}">↑</button><button class="ic" data-a="dn" data-id="${k.id}">↓</button></div>`).join('')}</div>
+${kids.length ? '<h2>Parts</h2>' : ''}<div class="rows">${kids.map(k => `<div class="row"><a class="gt" href="#goal/${k.id}" style="color:var(--tx)"><b>${esc(k.title)}</b><span class="m">${k.level}${k.weight != 1 ? ' · weight ' + k.weight : ''}</span>${bar(prog(k))}</a><span class="pc">${prog(k)}%</span><button class="ic" data-a="up" data-id="${k.id}">↑</button><button class="ic" data-a="dn" data-id="${k.id}">↓</button></div>`).join('')}</div>
 <button class="b2" data-a="addkid" data-id="${id}">＋ Sub-goal</button>
-<h2>Tasks</h2><div class="rows">${ts.map(tRow).join('')}</div><button class="b2" data-a="addgt" data-id="${id}">＋ Task for this goal</button>
+<h2>Steps</h2>${ts.length ? `<div class="rows">${ts.map(tRow).join('')}</div>` : ''}${qform('＋ Add a step…', `data-g="${id}"`)}${!ts.length && !kids.length ? '<p class="m">Add small steps — progress fills in as you finish them.</p>' : ''}
 <h2>Goal journal</h2><div class="card"><textarea id="gn" rows="2" placeholder="What did you learn or notice?"></textarea><div class="rw"><button class="b2" data-a="gnote" data-id="${id}">Add note</button></div>${notes.map(n => `<p><span class="m">${n.entry_date}</span><br>${esc(n.body.text)}</p>`).join('')}</div>
 <p class="m">${hist} saved version${hist === 1 ? '' : 's'} of this plan · tasks should be linked to the lowest-level goal so progress is never counted twice.</p>
 <button class="b3" data-a="gdel" data-id="${id}">Move goal to Trash</button>`;
@@ -451,6 +480,7 @@ function render(keep) {
   $$('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === v || (x.dataset.t === 'more' && ['calendar', 'reviews', 'review', 'trash', 'backup'].includes(v)) || (x.dataset.t === 'home' && ['list', 'goal', 'focus', 'search'].includes(v))));
   if (v === 'backup') $('#imp').onchange = importFile;
   if (v === 'search') $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $('#qr').innerHTML = q.length < 2 ? '' : `<div class="rows">${live('goals').filter(g => (g.title + ' ' + (g.description || '')).toLowerCase().includes(q)).map(gRow).join('')}${live('tasks').filter(t => (t.title + ' ' + (t.notes || '')).toLowerCase().includes(q)).map(tRow).join('')}</div>`; };
+  if (keep !== true) { const ap = $('#app'); ap.classList.remove('enter'); void ap.offsetWidth; ap.classList.add('enter'); }
   window.scrollTo(0, keep === true ? y : 0);
 }
 function importFile(e) {
@@ -462,12 +492,16 @@ function importFile(e) {
   }).catch(() => toast('Not a valid backup file'));
 }
 const A = {
-  tg: id => { const t = get('tasks', id); t.status === 'done' ? undo(t) : setDone(t); render(true); },
+  tg: id => {
+    const t = get('tasks', id), was = t.status === 'done'; was ? undo(t) : setDone(t);
+    if (!was) { U.pop = id; buzz(12); } render(true); U.pop = null;
+    const ts = dayTasks(today()); if (!was && ts.length && ts.every(x => x.status === 'done') && location.hash.replace('#', '').split('/')[0] !== 'goal') { burst(); toast('All done for today 🎉'); buzz([20, 40, 20]); }
+  },
   tm: id => taskMenu(get('tasks', id)),
-  add: l => l === 'daily' ? taskForm(null) : goalForm(null, { level: l }),
+  add: l => l === 'daily' ? taskForm(null) : quickGoal({ level: l }),
   addtask: d => taskForm(null, { due_date: d }), addeod: d => taskForm(null, { due_date: d, is_eod: true }),
   addgt: id => taskForm(null, { goal_id: id }),
-  addkid: id => { const g = get('goals', id); goalForm(null, { parent_id: id, level: LV[Math.max(0, LV.indexOf(g.level) - 1)], category: g.category }); },
+  addkid: id => { const g = get('goals', id); LV.indexOf(g.level) >= 2 ? quickGoal({ parent_id: id, level: LV[LV.indexOf(g.level) - 1], category: g.category }) : taskForm(null, { goal_id: id }); },
   day: d => { location.hash = '#list/daily/' + d; }, cal: ym => { location.hash = '#calendar/' + ym; },
   gf: f => { U.gf = f; render(true); },
   ge: id => goalForm(get('goals', id)), gs: id => splitForm(get('goals', id)),
@@ -493,6 +527,14 @@ const A = {
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName !== 'INPUT') A[b.dataset.a]?.(b.dataset.id, b, e); });
 document.addEventListener('change', e => { const b = e.target; if (b.dataset.u) { U[b.dataset.u] = b.value; render(true); } else if (b.dataset.a === 'jdate') A.jdate(null, b); });
+document.addEventListener('submit', e => {
+  const f = e.target; if (f.dataset.qf !== 'task') return; e.preventDefault();
+  const i = $('input', f); let title = i.value.trim(); if (!title) return;
+  let pri = 2, due = f.dataset.d || today(); if (/!+$/.test(title)) { pri = 3; title = title.replace(/\s*!+$/, ''); }
+  const m = title.match(/\s+(tomorrow|tmrw|tmr)$/i); if (m) { due = addD(today(), 1); title = title.slice(0, m.index); }
+  mk('tasks', { title, goal_id: f.dataset.g || null, due_date: due, original_date: due, priority: pri, status: 'open', carried_count: 0, is_eod: false });
+  buzz(8); render(true); setTimeout(() => { const n = $('#qt'); n && n.focus(); }, 30);
+});
 addEventListener('hashchange', () => render());
 addEventListener('online', sync);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.uid) { if (carry()) render(true); sync(); } });
