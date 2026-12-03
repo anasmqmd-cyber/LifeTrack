@@ -10,6 +10,10 @@ const CATS = ['Medical / Career', 'Learning', 'Fitness / Health', 'Personal', 'F
 const MET = [['complete', 'Complete / Incomplete'], ['percentage', 'Percentage'], ['steps', 'Steps (tasks)'], ['numbers', 'Numbers'], ['pages', 'Pages'], ['sessions', 'Sessions']];
 const DN = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const PRI = [[1, 'Low'], [2, 'Medium'], [3, 'High']];
+const LC = { daily: '#0a84ff', weekly: '#32ade6', monthly: '#30d158', quarterly: '#ff9f0a', annual: '#bf5af2' };
+const LI = { weekly: '📅', monthly: '🌙', quarterly: '🎯', annual: '🏆' };
+const CC = { 'Medical / Career': ['🩺', '#ff453a'], 'Learning': ['📚', '#0a84ff'], 'Fitness / Health': ['💪', '#30d158'], 'Personal': ['✨', '#bf5af2'], 'Financial': ['💰', '#ff9f0a'], 'Other': ['🔹', '#8e8e93'] };
+const cc = c => CC[c] || CC.Other;
 let S = JSON.parse(localStorage.getItem('gt') || 'null') || { d: {}, dirty: {}, pulled: {}, conf: [], uid: null };
 TB.forEach(t => { S.d[t] = S.d[t] || {}; S.dirty[t] = S.dirty[t] || {}; S.pulled[t] = S.pulled[t] || null; });
 S.conf = S.conf || [];
@@ -27,7 +31,7 @@ const wk = s => { const x = pd(s); x.setDate(x.getDate() - ((x.getDay() + 6) % 7
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (a, b) => b > 0 ? Math.max(0, Math.min(100, Math.round(a / b * 100))) : 0;
 const toLocal = iso => { if (!iso) return ''; const d = new Date(iso); return `${ds(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const bar = (p, c = '') => `<div class="bar ${c}"><i style="width:${p}%"></i></div>`;
+const bar = (p, c = '', col = '') => `<div class="bar ${c}"${col ? ` style="--c:${col}"` : ''}><i style="width:${p}%"></i></div>`;
 function hid(str) { // deterministic uuid-shaped id (same goal+day => same row on every device)
   let o = '';
   for (let i = 0; o.length < 32; i++) {
@@ -265,15 +269,15 @@ function taskMenu(t) {
 }
 
 // ───────── views ─────────
-const gRow = g => { const p = prog(g); return `<a class="row" href="#goal/${g.id}"><div class="gt"><b>${esc(g.title)}</b><span class="m">${esc(g.category || '')}${g.end_date ? ' · due ' + g.end_date : ''}${g.status !== 'active' ? ' · ' + g.status : ''}</span>${bar(p, p >= 100 ? 'ok' : '')}</div><span class="pc">${p}%</span></a>`; };
+const gRow = g => { const p = prog(g), [em, col] = cc(g.category); return `<a class="row" href="#goal/${g.id}" style="--c:${col}"><span class="bd">${em}</span><div class="gt"><b>${esc(g.title)}</b><span class="m">${LN[g.level].replace(' Goals', '')}${g.end_date ? ' · due ' + g.end_date : ''}${g.status !== 'active' ? ' · ' + g.status : ''}</span>${bar(p, p >= 100 ? 'ok' : '', col)}</div><span class="pc">${p}%</span></a>`; };
 function tRow(t) {
   const g = t.goal_id && get('goals', t.goal_id), dn = t.status === 'done';
-  return `<div class="row ${dn ? 'dn' : ''} ${t.status === 'cancelled' ? 'cn' : ''}"><button class="ck${U.pop === t.id ? ' pop' : ''}" data-a="tg" data-id="${t.id}" aria-label="Toggle done">${dn ? '✓' : ''}</button><div class="tt"><b>${esc(t.title)}</b><span class="m">${t.carried_count && !dn ? `<em class="tag">Carried over ×${t.carried_count}</em> ` : ''}${g ? esc(g.title) + ' ' : ''}${t.priority == 3 ? '· High ' : ''}${t.is_eod ? '· End of day ' : ''}${dn && t.completed_date !== t.due_date ? '· done ' + t.completed_date + ' ' : ''}${t.remind_at ? '· ⏰ ' + toLocal(t.remind_at).slice(11) : ''}</span></div><button class="ic" data-a="tm" data-id="${t.id}" aria-label="Task menu">⋯</button></div>`;
+  return `<div class="row ${dn ? 'dn' : ''} ${t.status === 'cancelled' ? 'cn' : ''} ${t.priority == 3 && !dn ? 'hi' : ''}"><button class="ck${U.pop === t.id ? ' pop' : ''}" style="--c:${g ? cc(g.category)[1] : '#0a84ff'}" data-a="tg" data-id="${t.id}" aria-label="Toggle done">${dn ? '✓' : ''}</button><div class="tt"><b>${esc(t.title)}</b><span class="m">${t.carried_count && !dn ? `<em class="tag">Carried over ×${t.carried_count}</em> ` : ''}${g ? esc(g.title) + ' ' : ''}${t.priority == 3 ? '· High ' : ''}${t.is_eod ? '· End of day ' : ''}${dn && t.completed_date !== t.due_date ? '· done ' + t.completed_date + ' ' : ''}${t.remind_at ? '· ⏰ ' + toLocal(t.remind_at).slice(11) : ''}</span></div><button class="ic" data-a="tm" data-id="${t.id}" aria-label="Task menu">⋯</button></div>`;
 }
 const byPri = (a, b) => (b.priority || 2) - (a.priority || 2);
 const dayTasks = d => live('tasks').filter(t => t.status !== 'cancelled' && (t.due_date === d || t.completed_date === d));
 
-const ring = (p, sz, txt = true) => { const r = sz / 2 - 5, c = 2 * Math.PI * r; return `<svg class="rg" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rb"/><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rf${p >= 100 ? ' full' : ''}" style="--c:${c};stroke-dasharray:${c};stroke-dashoffset:${c * (1 - p / 100)}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>${txt ? `<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" class="rt" style="font-size:${Math.round(sz / 4.6)}px">${p}%</text>` : ''}</svg>`; };
+const ring = (p, sz, txt = true, col = '') => { const r = sz / 2 - 5, c = 2 * Math.PI * r; return `<svg class="rg" width="${sz}" height="${sz}" viewBox="0 0 ${sz} ${sz}"><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rb"/><circle cx="${sz / 2}" cy="${sz / 2}" r="${r}" class="rf${p >= 100 ? ' full' : ''}" style="--c:${c};stroke-dasharray:${c};stroke-dashoffset:${c * (1 - p / 100)}${col && p < 100 ? ';stroke:' + col : ''}" transform="rotate(-90 ${sz / 2} ${sz / 2})"/>${txt ? `<text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" class="rt" style="font-size:${Math.round(sz / 4.6)}px">${p}%</text>` : ''}</svg>`; };
 const buzz = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (_) { } };
 function burst() {
   const o = document.createElement('div'); o.className = 'bst';
@@ -305,8 +309,8 @@ function vHome() {
   const open = ts.filter(t => t.status === 'open').sort((a, b) => (b.carried_count > 0) - (a.carried_count > 0) || byPri(a, b)), fin = ts.filter(t => t.status === 'done');
   const show = [...open, ...fin].slice(0, 8);
   const streak = Math.max(0, ...live('goals').filter(g => g.track && g.status === 'active' && g.track_mode !== 'weekly').map(g => stats(g).cur));
-  const tiles = LQ.map(([l, n]) => { const gs = live('goals').filter(g => g.level === l && g.status === 'active'), pr = gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0; return `<a class="tile" href="#list/${l}">${ring(pr, 46, false)}<span><b>${n}</b><span class="m">${gs.length ? gs.length + (gs.length > 1 ? ' goals · ' : ' goal · ') + pr + '%' : 'Add a goal'}</span></span></a>`; }).join('');
-  return `<div class="hero"><div><div class="m">${new Date().toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1><div class="m">${!ts.length ? 'Your day is clear — add your first task.' : left ? `${left} left today` : 'All done — great work 🎉'}</div></div>${ring(p, 82)}</div>
+  const tiles = LQ.map(([l, n]) => { const gs = live('goals').filter(g => g.level === l && g.status === 'active'), pr = gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0; return `<a class="tile" href="#list/${l}" style="--c:${LC[l]}"><span class="bd">${LI[l]}</span><span class="tx"><b>${n}</b><span class="m">${gs.length ? gs.length + (gs.length > 1 ? ' goals' : ' goal') : 'Add a goal'}</span></span><span class="tp">${gs.length ? pr + '%' : '＋'}</span><i class="tb"><i style="width:${pr}%"></i></i></a>`; }).join('');
+  return `<div class="hero"><div><div class="m">${new Date().toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1><div class="m">${!ts.length ? 'Your day is clear — add your first task.' : left ? `${left} left today` : 'All done — great work 🎉'}</div></div>${ring(p, 92)}</div>
 <div class="chips">${streak ? `<a class="chip" href="#consistency" style="color:var(--wn)">🔥 ${streak}</a>` : ''}<a class="chip" href="#focus">Focus</a><a class="chip" href="#calendar">Calendar</a><button class="chip" data-a="add" data-id="weekly">＋ Goal</button></div>
 ${show.length ? `<div class="rows">${show.map(tRow).join('')}</div>` : ''}${ts.length > 8 ? `<a href="#list/daily" class="m">See all ${ts.length} ›</a>` : ''}
 ${qform('＋ Add a task for today…')}<p class="m" style="margin-top:-4px">Tip: end with ! for high priority, or “tomorrow” to plan ahead.</p>
@@ -326,8 +330,8 @@ ${qform('＋ Add a task…', `data-d="${d}"`)}<button class="b2" data-a="addeod"
 ${sec('Carried over', co)}${sec('Tasks', main)}${sec('End-of-Day Review', eod)}${sec('Cancelled', cn)}${!ts.length ? '<p class="m">Nothing planned. Add your first task for this day.</p>' : ''}${d !== today() ? `<a href="#list/daily">Back to today</a>` : ''}`;
   }
   const gs = live('goals').filter(g => g.level === l && (U.gf === 'all' || g.status === U.gf)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
-  return `<h1>${LN[l]}</h1><div class="chips">${['active', 'paused', 'done', 'archived', 'all'].map(f => `<button class="chip ${U.gf === f ? 'on' : ''}" data-a="gf" data-id="${f}">${f}</button>`).join('')}</div>
-<button class="b1" data-a="add" data-id="${l}">＋ New goal</button><div class="rows">${gs.map(gRow).join('') || '<p class="m" style="padding:12px">No goals here yet.</p>'}</div>`;
+  return `<div class="gh" style="--c:${LC[l]}"><span class="bd lg">${LI[l]}</span><h1>${LN[l]}</h1></div><div class="chips">${['active', 'paused', 'done', 'archived', 'all'].map(f => `<button class="chip ${U.gf === f ? 'on' : ''}" data-a="gf" data-id="${f}">${f}</button>`).join('')}</div>
+<button class="b1" data-a="add" data-id="${l}">＋ New goal</button><div class="rows">${gs.map(gRow).join('') || '<div class="empty"><div>🌱</div><b>No goals here yet</b><span>Tap “New goal” to plant the first one</span></div>'}</div>`;
 }
 function vGoal(id) {
   const g = get('goals', id); if (!g || g.deleted_at) return '<p class="m">Goal not found.</p>';
@@ -335,10 +339,10 @@ function vGoal(id) {
   const par = g.parent_id && get('goals', g.parent_id), dep = g.depends_on && get('goals', g.depends_on), leaf = !kids.length;
   const notes = live('journal').filter(j => j.kind === 'goal' && j.goal_id === id).sort((a, b) => b.entry_date.localeCompare(a.entry_date));
   const hist = all('goal_history').filter(h => h.goal_id === id).length, num = ['numbers', 'pages', 'sessions'].includes(g.metric);
-  return `<a class="bk" href="#${par ? 'goal/' + par.id : 'list/' + g.level}">‹ ${par ? esc(par.title) : LN[g.level]}</a><h1>${esc(g.title)}</h1>
+  return `<a class="bk" href="#${par ? 'goal/' + par.id : 'list/' + g.level}">‹ ${par ? esc(par.title) : LN[g.level]}</a><div class="gh" style="--c:${cc(g.category)[1]}"><span class="bd lg">${cc(g.category)[0]}</span><h1>${esc(g.title)}</h1></div>
 <div class="m">${LN[g.level]} · ${esc(g.category || '')} · ${PRI.find(x => x[0] == g.priority)?.[1] || ''} priority · ${g.status}${g.start_date ? ' · ' + g.start_date : ''}${g.end_date ? ' → ' + g.end_date : ''}</div>
 ${dep && prog(dep) < 100 && dep.status !== 'done' ? `<p class="err">Blocked by: <a href="#goal/${dep.id}">${esc(dep.title)}</a></p>` : ''}
-<div class="card"><div class="ch"><b>${p}%</b><span class="m">${leaf && num ? `${g.current || 0} / ${g.target || '?'} ${g.metric}` : leaf && g.metric === 'percentage' ? 'manual %' : kids.length ? `${kids.length} parts` : ''}</span></div>${bar(p, p >= 100 ? 'ok' : '')}
+<div class="card"><div class="ch">${ring(p, 64, true, cc(g.category)[1])}<span class="m">${leaf && num ? `${g.current || 0} / ${g.target || '?'} ${g.metric}` : leaf && g.metric === 'percentage' ? 'manual %' : kids.length ? `${kids.length} parts` : ''}</span></div>${bar(p, p >= 100 ? 'ok' : '', cc(g.category)[1])}
 <div class="rw">${leaf && g.metric !== 'complete' && !(g.metric === 'steps' && ts.length) ? `<button class="b2" data-a="gp" data-id="${id}">Update progress</button>` : ''}<button class="b2" data-a="gd" data-id="${id}">${g.status === 'done' ? 'Reopen' : 'Mark done'}</button></div></div>
 ${g.description ? `<p>${esc(g.description)}</p>` : ''}
 <div class="rw"><button class="b2" data-a="ge" data-id="${id}">Edit</button><button class="b2" data-a="gs" data-id="${id}">Split into parts</button><button class="b2" data-a="gpz" data-id="${id}">${g.status === 'paused' ? 'Resume' : 'Pause'}</button><button class="b2" data-a="gar" data-id="${id}">${g.status === 'archived' ? 'Unarchive' : 'Archive'}</button></div>
@@ -359,7 +363,7 @@ function vCons() {
   const gs = live('goals').filter(g => g.track && g.status !== 'archived');
   return `<h1>Consistency</h1>${gs.map(g => {
     const s = stats(g), u = g.track_mode === 'weekly' ? 'weeks' : 'days';
-    return `<section class="card"><div class="ch"><a class="ct" href="#goal/${g.id}">${esc(g.title)}</a><span class="m">${g.track_mode === 'weekly' ? g.freq + '× / week' : 'daily'}</span></div>
+    return `<section class="card cs" style="--c:${cc(g.category)[1]}"><div class="ch"><a class="ct" href="#goal/${g.id}">${cc(g.category)[0]} ${esc(g.title)}</a><span class="m">${g.track_mode === 'weekly' ? g.freq + '× / week' : 'daily'}</span></div>
 <div class="kp"><div><b>${s.cur}</b><span>Current ${u}</span></div><div><b>${s.best}</b><span>Best ${u}</span></div><div><b>${s.pct}%</b><span>This month</span></div></div>
 <div class="m">${s.inMonth} ${g.track_mode === 'weekly' ? 'sessions' : 'days done'} this month · tap a day to mark it</div>${calMini(g, s)}
 ${s.missed.length ? `<p class="m">Missed (last 30 days): ${s.missed.slice(0, 12).map(d => d.slice(5)).join(', ')}${s.missed.length > 12 ? '…' : ''}</p>` : ''}</section>`;
@@ -451,8 +455,8 @@ function vSearch() {
   return `<a class="bk" href="#home">‹ Home</a><h1>Search</h1><input id="q" placeholder="Search goals and tasks" autofocus><div id="qr"></div>`;
 }
 function vMore() {
-  const L = [['#calendar', 'Calendar'], ['#focus', 'Focus mode'], ['#reviews', 'Daily / Monthly / Annual reviews'], ['#trash', 'Trash'], ['#backup', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : '')]];
-  return `<h1>More</h1><div class="rows">${L.map(([h, l]) => `<a class="row" href="${h}" style="color:var(--tx)"><div class="gt"><b>${l}</b></div>›</a>`).join('')}</div>
+  const L = [['#calendar', '📅', 'Calendar', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#reviews', '🧭', 'Daily / Monthly / Annual reviews', '#30d158'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
+  return `<h1>More</h1><div class="rows">${L.map(([h, ic, l, c]) => `<a class="row" href="${h}" style="color:var(--tx);--c:${c}"><span class="bd">${ic}</span><div class="gt"><b>${l}</b></div>›</a>`).join('')}</div>
 <div class="rw"><button class="b2" data-a="notif">Enable reminders</button>${sb ? (S.uid && S.uid !== 'local' ? '<button class="b2" data-a="signout">Sign out</button>' : '<button class="b2" data-a="signin">Sign in</button>') : ''}</div>
 <p class="m">Reminders fire while the app is open. ${sb ? '' : 'Supabase is not configured: data stays on this device only.'}</p><p class="m">Install: Safari → Share → Add to Home Screen.</p>`;
 }
