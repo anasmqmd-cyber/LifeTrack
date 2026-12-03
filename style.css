@@ -139,3 +139,25 @@ svg.si{width:22px;height:22px;flex:none}
 .lv .mid b{font-size:16px;white-space:normal;overflow:visible;line-height:1.2}.lv .rt2{flex:0 0 27%}
 :root[data-theme=dark] .lgo rect{fill:#7b8fff}:root[data-theme=dark] .lgo path{stroke:#7b8fff}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .lgo rect{fill:#7b8fff}:root:not([data-theme=light]) .lgo path{stroke:#7b8fff}:root:not([data-theme=light]) .rvb{background:#5b8cff}}
+
+/* one continuous background: the area behind the status bar / safe area is the same colour as the page top */
+html{background:linear-gradient(180deg,#e4e9ff 0,var(--bg) 360px) no-repeat var(--bg);min-height:100%}
+body{background:none!important;min-height:100vh}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) html,html:not([data-theme=light]){background:linear-gradient(180deg,#171c3d 0,var(--bg) 360px) no-repeat var(--bg)}}
+html[data-theme=dark]{background:linear-gradient(180deg,#171c3d 0,var(--bg) 360px) no-repeat var(--bg)}
+html[data-theme=light]{background:linear-gradient(180deg,#e4e9ff 0,var(--bg) 360px) no-repeat var(--bg)}
+#hd{background:transparent}
+
+/* swipe rows, plus button, events, routines */
+.sw{position:relative;overflow:hidden;border-bottom:1px solid var(--ln)}.rows .sw:last-child{border-bottom:0}
+.swb{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:center;padding:0 18px;color:#fff;font-weight:600;font-size:14px;background:linear-gradient(90deg,var(--ok) 50%,#f59e0b 50%)}
+.swb span{display:flex;align-items:center;gap:6px}.swb svg{width:20px;height:20px}
+.sw .row{position:relative;background:var(--card);border:0;touch-action:pan-y}
+.row.ev{border-bottom:1px solid var(--ln)}.rows .row.ev:last-child{border-bottom:0}
+#tabs{align-items:flex-end}#tabs a{flex:1}
+.plus{flex:none;width:58px;height:58px;margin:0 6px;border-radius:50%;border:0;margin-top:-24px;background:linear-gradient(135deg,#2f80ff,#7c5cff);color:#fff;display:grid;place-items:center;box-shadow:0 12px 24px -8px rgba(80,90,255,.8);cursor:pointer;transition:transform .15s}.plus:active{transform:scale(.92)}.plus svg{width:28px;height:28px;stroke-width:2.8}
+.lnk{background:none;border:0;color:var(--mut);font-size:14px;padding:12px;display:block;margin:6px auto;cursor:pointer}
+.step{display:flex;align-items:center;gap:14px;margin:8px 0}.step b{font-size:26px;min-width:30px;text-align:center}.step .b2{padding:8px 18px;flex:none}
+.gh .ic{margin-left:auto;font-size:26px}
+
+.swb{opacity:0}.sw.on .swb{opacity:1}

@@ -3,7 +3,7 @@
 // ───────── setup ─────────
 const C = window.CFG || {};
 const sb = window.supabase && C.SUPABASE_URL ? window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY) : null;
-const TB = ['goals', 'tasks', 'task_events', 'checkins', 'journal', 'reviews', 'goal_history'];
+const TB = ['goals', 'tasks', 'task_events', 'checkins', 'journal', 'reviews', 'goal_history', 'routines', 'events'];
 const LV = ['daily', 'weekly', 'monthly', 'quarterly', 'annual'];
 const LN = { daily: 'Daily Goals & Tasks', weekly: 'Weekly Goals', monthly: 'Monthly Goals', quarterly: 'Quarterly Goals', annual: 'Annual Goals' };
 const CATS = ['Medical / Career', 'Learning', 'Fitness / Health', 'Personal', 'Financial', 'Other'];
@@ -65,6 +65,7 @@ let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden =
 // ───────── data layer (local-first, synced to Supabase) ─────────
 const all = t => Object.values(S.d[t]);
 const live = t => all(t).filter(r => !r.deleted_at);
+const gl = () => live('goals').filter(g => !g.habit); // real goals (habit goals only feed the streaks page)
 const get = (t, id) => S.d[t][id];
 let st = t => { const e = $('#st'); if (e) { e.title = t; e.className = /Synced/.test(t) ? 'ok' : /error/i.test(t) ? 'bad' : /Syncing/.test(t) ? 'sy' : ''; } };
 function put(t, r) { r.updated_at = new Date().toISOString(); S.d[t][r.id] = r; S.dirty[t][r.id] = 1; save(); sync(); }
@@ -108,7 +109,7 @@ async function sync() {
     save(); st('Synced ✓');
   } catch (e) { console.warn(e); st('Sync error'); }
   syncing = false;
-  if (pulled && !$('.ov')) { carry(); render(true); }
+  if (pulled && !$('.ov')) { carry(); genRoutines(); render(true); }
   if (again) { again = false; sync(); }
 }
 
@@ -131,7 +132,7 @@ function prog(g, seen = new Set()) {
 function carry() { // unfinished tasks roll to today; never counted as done, original date kept
   const t0 = today(); let n = 0;
   live('tasks').forEach(t => {
-    if (t.status === 'open' && t.due_date < t0) {
+    if (t.status === 'open' && t.due_date < t0 && !(t.routine_id && get('routines', t.routine_id)?.kind === 'days')) {
       const from = t.due_date; t.due_date = t0; t.carried_count = (t.carried_count || 0) + 1; put('tasks', t);
       mk('task_events', { task_id: t.id, kind: 'carried', from_date: from, to_date: t0, day: t0 }); n++;
     }
@@ -177,6 +178,18 @@ function reorder(id, dir) {
   [sib[i].sort, sib[j].sort] = [sib[j].sort, sib[i].sort]; sib.forEach(x => put('goals', x));
 }
 
+function genRoutines() { // creates today's tasks for repeating routines (same id on every device => no duplicates)
+  const t0 = today(), dow = pd(t0).getDay(), w0 = wk(t0); let n = 0;
+  live('routines').filter(r => r.status === 'active' && (!r.start_date || r.start_date <= t0)).forEach(r => {
+    const inst = live('tasks').filter(t => t.routine_id === r.id), id = hid('rt' + r.id + t0);
+    const make = () => { if (S.d.tasks[id]) return; mk('tasks', { id, title: r.title, goal_id: r.goal_id || null, routine_id: r.id, due_date: t0, original_date: t0, priority: r.priority || 2, status: 'open', carried_count: 0, is_eod: !!r.is_eod }); n++; };
+    if (r.kind === 'days') { if ((r.days || []).includes(dow)) make(); return; }
+    inst.filter(t => t.status === 'open' && wk(t.original_date) !== w0).forEach(t => { t.status = 'cancelled'; put('tasks', t); mk('task_events', { task_id: t.id, kind: 'cancelled', day: t0 }); }); // last week's unfinished slot expires
+    const openNow = inst.some(t => t.status === 'open' && wk(t.original_date) === w0), done = inst.filter(t => t.status === 'done' && t.completed_date && wk(t.completed_date) === w0).length;
+    if (!openNow && done < (r.freq || 1)) make();
+  });
+  return n;
+}
 // ───────── consistency / streaks ─────────
 const isRest = (g, d) => (g.rest_days || []).includes(pd(d).getDay());
 function stats(g) {
@@ -207,13 +220,13 @@ function fld(f, v) {
   let i;
   if (f.t === 'area') i = `<textarea id="${id}" rows="${f.rows || 3}"${req}>${esc(v)}</textarea>`;
   else if (f.t === 'sel') i = `<select id="${id}">${f.o.map(o => { o = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(o[0])}"${String(o[0]) === String(v ?? '') ? ' selected' : ''}>${esc(o[1])}</option>`; }).join('')}</select>`;
-  else { const ty = { text: 'text', date: 'date', num: 'number', dt: 'datetime-local' }[f.t || 'text']; i = `<input id="${id}" type="${ty}"${ty === 'number' ? ' step="any" inputmode="decimal"' : ''} value="${esc(f.t === 'dt' ? toLocal(v) : v)}"${req}>`; }
+  else { const ty = { text: 'text', date: 'date', num: 'number', dt: 'datetime-local', time: 'time' }[f.t || 'text']; i = `<input id="${id}" type="${ty}"${ty === 'number' ? ' step="any" inputmode="decimal"' : ''} value="${esc(f.t === 'dt' ? toLocal(v) : v)}"${req}>`; }
   return `<label>${esc(f.l)}${i}</label>`;
 }
 function val(f, el) {
   if (f.t === 'chk') return el.checked; const x = el.value;
   if (f.t === 'num') return x === '' ? null : +x; if (f.t === 'sel') return f.n ? +x : (x || null);
-  if (f.t === 'dt') return x ? new Date(x).toISOString() : null; if (f.t === 'date') return x || null; return x.trim();
+  if (f.t === 'dt') return x ? new Date(x).toISOString() : null; if (f.t === 'date' || f.t === 'time') return x || null; return x.trim();
 }
 function sheet(title, fields, init, cb, note) {
   const o = document.createElement('div'); o.className = 'ov';
@@ -231,7 +244,7 @@ function menu(title, items) {
 
 // ───────── forms ─────────
 function taskForm(t, pre = {}) {
-  const gs = live('goals').filter(g => g.status !== 'archived' && g.status !== 'done').map(g => [g.id, `${g.title} (${g.level})`]);
+  const gs = gl().filter(g => g.status !== 'archived' && g.status !== 'done').map(g => [g.id, `${g.title} (${g.level})`]);
   sheet(t ? 'Edit task' : 'New task', [
     { k: 'title', l: 'Task', r: 1 }, { k: 'goal_id', l: 'Linked goal', t: 'sel', o: [['', '— none —'], ...gs] },
     { k: 'due_date', l: 'Date', t: 'date', r: 1 }, { k: 'priority', l: 'Priority', t: 'sel', n: 1, o: PRI },
@@ -245,7 +258,7 @@ function taskForm(t, pre = {}) {
 }
 function goalForm(g, pre = {}) {
   const lvl = g ? g.level : (pre.level || 'weekly'), ex = g ? [g.id, ...desc(g.id)] : [];
-  const parents = live('goals').filter(x => !ex.includes(x.id) && x.status !== 'archived').map(x => [x.id, `${x.title} (${x.level})`]);
+  const parents = gl().filter(x => !ex.includes(x.id) && x.status !== 'archived').map(x => [x.id, `${x.title} (${x.level})`]);
   const init = g ? { ...g, rest_text: (g.rest_days || []).map(i => DN[i]).join(', ') } : { level: lvl, priority: 2, metric: 'complete', weight: 1, category: 'Personal', track_mode: 'daily', freq: 1, ...pre };
   sheet(g ? 'Edit goal' : 'New goal', [
     { k: 'title', l: 'Goal', r: 1 }, { k: 'level', l: 'Time level', t: 'sel', o: LV.map(l => [l, LN[l]]) },
@@ -290,7 +303,7 @@ function taskMenu(t) {
 const gRow = g => { const p = prog(g), [em, col] = cc(g.category); return `<a class="row" href="#goal/${g.id}" style="--c:${col}"><span class="bd">${em}</span><div class="gt"><b>${esc(g.title)}</b><span class="m">${LN[g.level].replace(' Goals', '')}${g.end_date ? ' · due ' + g.end_date : ''}${g.status !== 'active' ? ' · ' + g.status : ''}</span>${bar(p, p >= 100 ? 'ok' : '', col)}</div><span class="pc">${p}%</span></a>`; };
 function tRow(t) {
   const g = t.goal_id && get('goals', t.goal_id), dn = t.status === 'done';
-  return `<div class="row ${dn ? 'dn' : ''} ${t.status === 'cancelled' ? 'cn' : ''} ${t.priority == 3 && !dn ? 'hi' : ''}"><button class="ck${U.pop === t.id ? ' pop' : ''}" style="--c:${g ? cc(g.category)[1] : '#0a84ff'}" data-a="tg" data-id="${t.id}" aria-label="Toggle done">${dn ? '✓' : ''}</button><div class="tt"><b>${esc(t.title)}</b><span class="m">${t.carried_count && !dn ? `<em class="tag">Carried over ×${t.carried_count}</em> ` : ''}${g ? esc(g.title) + ' ' : ''}${t.priority == 3 ? '· High ' : ''}${t.is_eod ? '· End of day ' : ''}${dn && t.completed_date !== t.due_date ? '· done ' + t.completed_date + ' ' : ''}${t.remind_at ? '· ⏰ ' + toLocal(t.remind_at).slice(11) : ''}</span></div><button class="ic" data-a="tm" data-id="${t.id}" aria-label="Task menu">⋯</button></div>`;
+  return `<div class="sw"><div class="swb"><span>${ico('check')}Done</span><span>Options ⋯</span></div><div class="row ${dn ? 'dn' : ''} ${t.status === 'cancelled' ? 'cn' : ''} ${t.priority == 3 && !dn ? 'hi' : ''}" data-sw="${t.id}"><button class="ck${U.pop === t.id ? ' pop' : ''}" style="--c:${g ? cc(g.category)[1] : '#0a84ff'}" data-a="tg" data-id="${t.id}" aria-label="Toggle done">${dn ? '✓' : ''}</button><div class="tt" data-a="tm" data-id="${t.id}"><b>${esc(t.title)}</b><span class="m">${t.routine_id ? '🔁 ' : ''}${t.carried_count && !dn ? `<em class="tag">Carried over ×${t.carried_count}</em> ` : ''}${g && !g.habit ? esc(g.title) + ' ' : ''}${t.priority == 3 ? '· High ' : ''}${t.is_eod ? '· End of day ' : ''}${dn && t.completed_date !== t.due_date ? '· done ' + t.completed_date + ' ' : ''}${t.remind_at ? '· ⏰ ' + toLocal(t.remind_at).slice(11) : ''}</span></div></div></div>`;
 }
 const byPri = (a, b) => (b.priority || 2) - (a.priority || 2);
 const dayTasks = d => live('tasks').filter(t => t.status !== 'cancelled' && (t.due_date === d || t.completed_date === d));
@@ -305,7 +318,7 @@ function burst() {
 const LQ = [['weekly', 'Week'], ['monthly', 'Month'], ['quarterly', 'Quarter'], ['annual', 'Year']];
 function endOf(l) { const n = new Date(), y = n.getFullYear(), m = n.getMonth(); let d; if (l === 'weekly') { d = new Date(n); d.setDate(n.getDate() + ((7 - n.getDay()) % 7)); } else if (l === 'monthly') d = new Date(y, m + 1, 0); else if (l === 'quarterly') d = new Date(y, Math.floor(m / 3) * 3 + 3, 0); else d = new Date(y, 11, 31); return ds(d); }
 function quickGoal(pre = {}) { // one field + a period; everything else is optional
-  let lv = LQ.some(x => x[0] === pre.level) ? pre.level : 'weekly', touched = false;
+  let lv = LQ.some(x => x[0] === pre.level) ? pre.level : (LQ.some(x => x[0] === localStorage.getItem('gt_lv')) ? localStorage.getItem('gt_lv') : 'weekly'), touched = false;
   const o = document.createElement('div'); o.className = 'ov';
   o.innerHTML = `<form class="sh"><h3>${pre.parent_id ? 'New sub-goal' : 'New goal'}</h3><input id="qg" placeholder="What do you want to achieve?" autocomplete="off" required><div class="chips">${LQ.map(([k, l]) => `<button type="button" class="chip" data-lv="${k}">${l}</button>`).join('')}</div><label>Finish by<input type="date" id="qd"></label><div class="rw"><button type="button" class="b2" id="qm">More options</button><button class="b1">Add goal</button></div></form>`;
   document.body.append(o);
@@ -315,7 +328,7 @@ function quickGoal(pre = {}) { // one field + a period; everything else is optio
   $('#qd', o).onchange = () => touched = true;
   $('#qm', o).onclick = () => { const v = { ...pre, title: $('#qg', o).value.trim(), level: lv, end_date: $('#qd', o).value || null }; cl(); goalForm(null, v); };
   $('form', o).onsubmit = e => {
-    e.preventDefault(); const title = $('#qg', o).value.trim(); if (!title) return; const end = $('#qd', o).value || null; cl();
+    e.preventDefault(); const title = $('#qg', o).value.trim(); if (!title) return; const end = $('#qd', o).value || null; cl(); localStorage.setItem('gt_lv', lv);
     const n = mk('goals', { title, level: lv, parent_id: pre.parent_id || null, category: pre.category || 'Personal', priority: 2, start_date: today(), end_date: end, metric: 'complete', target: null, current: 0, weight: 1, status: 'active', sort: live('goals').length, track: false, track_mode: 'daily', freq: 1, rest_days: [] });
     mk('goal_history', { goal_id: n.id, snapshot: { ...n } }); buzz(8);
     if (pre.parent_id) { toast('Sub-goal added'); render(true); } else location.hash = '#goal/' + n.id;
@@ -336,72 +349,154 @@ function quickTask(pre = {}) {
 function alerts() {
   const t0 = today(), a = [], co = live('tasks').filter(t => t.status === 'open' && t.carried_count > 0 && t.due_date === t0).length;
   if (co) a.push([`${co} task${co > 1 ? 's' : ''} carried over from earlier`, '#list/daily']);
-  const od = live('goals').filter(g => g.status === 'active' && g.end_date && g.end_date < t0 && prog(g) < 100);
+  const ne = dayEvents(t0).length; if (ne) a.unshift([`${ne} event${ne > 1 ? 's' : ''} today`, '#list/daily']);
+  const od = gl().filter(g => g.status === 'active' && g.end_date && g.end_date < t0 && prog(g) < 100);
   if (od.length) a.push([`${od.length} goal${od.length > 1 ? 's' : ''} past the deadline`, od.length === 1 ? '#goal/' + od[0].id : '#list/weekly']);
   const rm = live('tasks').filter(t => t.status === 'open' && t.remind_at && new Date(t.remind_at) <= Date.now()).length;
   if (rm) a.push([`${rm} reminder${rm > 1 ? 's' : ''} due`, '#list/daily']);
-  if (new Date().getHours() >= 17) { const r = get('reviews', hid('daily' + t0)); if (!r || r.deleted_at) a.push(['Write today’s review', '#review/daily/' + t0]); }
+  if (new Date().getHours() >= 17) { const r = get('reviews', hid('daily' + t0)); if (!r || r.deleted_at) a.push(['Reflect on your day', '#reflect/' + t0]); }
   return a;
+}
+function themeColor() {
+  const r = document.documentElement, dk = r.dataset.theme === 'dark' || (!r.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  $$('meta[name=theme-color]').forEach(x => x.remove());
+  const m = document.createElement('meta'); m.name = 'theme-color'; m.content = dk ? '#171c3d' : '#e4e9ff'; document.head.append(m);
 }
 function chrome() {
   $('#hd').innerHTML = `<button class="cb" data-a="moon" aria-label="Dark mode">${ico('moon')}</button><div id="ttl">${LOGO}<span>Lifetrack</span><i id="st"></i></div><button class="cb" data-a="bell" aria-label="Notifications">${ico('bell')}<b id="bdg" hidden></b></button>`;
-  $('#tabs').innerHTML = [['home', 'home', 'Home'], ['calendar', 'cal', 'Calendar'], ['analytics', 'bars', 'Analytics'], ['journal', 'book', 'Journal'], ['more', 'gear', 'More']].map(([h, i, l]) => `<a href="#${h}" data-t="${h}">${ico(i)}<span>${l}</span></a>`).join('');
+  $('#tabs').innerHTML = [['home', 'home', 'Home'], ['calendar', 'cal', 'Calendar'], '+', ['analytics', 'bars', 'Analytics'], ['more', 'gear', 'More']].map(x => x === '+' ? `<button class="plus" data-a="plus" aria-label="Add">${ico('plus')}</button>` : `<a href="#${x[0]}" data-t="${x[0]}">${ico(x[1])}<span>${x[2]}</span></a>`).join('');
 }
 function updateBell() { const n = alerts().length, b = $('#bdg'); if (b) { b.hidden = !n; b.textContent = n; } }
+// ───────── events (calendar reminders) ─────────
+const evStart = e => new Date(`${e.event_date}T${e.event_time || '09:00'}:00`);
+const evRemind = e => e.remind_min == null ? null : new Date(evStart(e) - e.remind_min * 60000);
+const RM = [['', 'No reminder'], ['0', 'At the time'], ['10', '10 minutes before'], ['30', '30 minutes before'], ['60', '1 hour before'], ['1440', '1 day before']];
+const dayEvents = d => live('events').filter(e => e.event_date === d).sort((a, b) => (a.event_time || '').localeCompare(b.event_time || ''));
+const eRow = (e, showDate) => `<div class="row ev"><span class="bd" style="--c:#8b5cf6">📌</span><div class="tt" data-a="em" data-id="${e.id}"><b>${esc(e.title)}</b><span class="m">${showDate ? e.event_date.slice(5) + ' · ' : ''}${e.event_time || 'All day'}${e.remind_min != null ? ' · 🔔 ' + (RM.find(x => x[0] === String(e.remind_min)) || [0, ''])[1] : ''}</span></div></div>`;
+function eventForm(e, pre = {}) {
+  sheet(e ? 'Edit event' : 'New event', [
+    { k: 'title', l: 'Event', r: 1 }, { k: 'event_date', l: 'Date', t: 'date', r: 1 }, { k: 'event_time', l: 'Time (optional)', t: 'time' },
+    { k: 'remind_min', l: 'Remind me', t: 'sel', o: RM }, { k: 'notes', l: 'Notes', t: 'area' }
+  ], e || { event_date: today(), remind_min: 30, ...pre }, v => {
+    v.remind_min = v.remind_min == null ? null : +v.remind_min;
+    if (e) { Object.assign(e, v); put('events', e); } else mk('events', v);
+    if (v.remind_min != null && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+    toast(v.remind_min != null ? 'Saved — reminder set' : 'Event saved'); render(true);
+  }, 'After saving, tap the event → “Add to iPhone Calendar” to be reminded even when this app is closed.');
+}
+const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+function icsOf(e) {
+  const d = e.event_date.replace(/-/g, ''), stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Lifetrack//EN', 'BEGIN:VEVENT', `UID:${e.id}@lifetrack`, `DTSTAMP:${stamp}`, `SUMMARY:${icsEsc(e.title)}`];
+  if (e.notes) L.push(`DESCRIPTION:${icsEsc(e.notes)}`);
+  if (e.event_time) { const [h, m] = e.event_time.split(':').map(Number), en = new Date(+evStart(e) + 3600e3); L.push(`DTSTART:${d}T${pad(h)}${pad(m)}00`, `DTEND:${ds(en).replace(/-/g, '')}T${pad(en.getHours())}${pad(en.getMinutes())}00`); }
+  else L.push(`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addD(e.event_date, 1).replace(/-/g, '')}`);
+  if (e.remind_min != null) { const off = e.event_time ? -e.remind_min : 540 - e.remind_min; L.push('BEGIN:VALARM', `TRIGGER:${off < 0 ? '-' : ''}PT${Math.abs(off)}M`, 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(e.title)}`, 'END:VALARM'); }
+  L.push('END:VEVENT', 'END:VCALENDAR'); return L.join('\r\n');
+}
+async function addToCal(e) {
+  const blob = new Blob([icsOf(e)], { type: 'text/calendar' }), f = new File([blob], 'event.ics', { type: 'text/calendar' });
+  try { if (navigator.canShare && navigator.canShare({ files: [f] })) return await navigator.share({ files: [f], title: e.title }); } catch (_) { return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'event.ics'; a.click();
+}
+const eventMenu = e => menu(e.title, [['Edit', () => eventForm(e)], ['Add to iPhone Calendar (reminds even when closed)', () => addToCal(e)], ['Delete', () => { e.deleted_at = new Date().toISOString(); put('events', e); render(true); }, 'd']]);
+
+// ───────── routines (repeating tasks + streaks) ─────────
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], WO = [1, 2, 3, 4, 5, 6, 0], ALLD = [0, 1, 2, 3, 4, 5, 6];
+const routineText = r => r.kind === 'times' ? `${r.freq}× per week` : (r.days || []).length === 7 ? 'Every day' : (r.days || []).slice().sort((a, b) => (a || 7) - (b || 7)).map(d => WD[d]).join(', ');
+function routineForm(r) {
+  const g0 = r && get('goals', r.goal_id);
+  let kind = r ? (r.kind === 'times' ? 'times' : (r.days || []).length === 7 ? 'daily' : 'days') : 'daily', days = new Set(r && r.kind !== 'times' ? r.days : ALLD), freq = r ? r.freq || 3 : 3;
+  const cur = (g0 && g0.category) || 'Personal', o = document.createElement('div'); o.className = 'ov';
+  o.innerHTML = `<form class="sh"><h3>${r ? 'Edit routine' : 'New routine'}</h3><input id="rn" placeholder="e.g. Study German" autocomplete="off" required value="${esc(r ? r.title : '')}">
+<div class="chips" id="rk"><button type="button" class="chip" data-k="daily">Every day</button><button type="button" class="chip" data-k="days">Specific days</button><button type="button" class="chip" data-k="times">× per week</button></div>
+<div class="chips" id="rd">${WO.map(d => `<button type="button" class="chip" data-w="${d}">${WD[d]}</button>`).join('')}</div>
+<div class="step" id="rs"><button type="button" class="b2" data-s="-1">−</button><b id="rv"></b><button type="button" class="b2" data-s="1">＋</button><span class="m">times per week</span></div>
+<label>Category<select id="rc">${CATS.map(c => `<option${c === cur ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+<div class="rw">${r ? `<button type="button" class="b3" id="rx">Delete</button><button type="button" class="b2" id="rp">${r.status === 'paused' ? 'Resume' : 'Pause'}</button>` : ''}<button class="b1">Save</button></div></form>`;
+  document.body.append(o);
+  const cl = () => o.remove(), paint = () => { $$('[data-k]', o).forEach(b => b.classList.toggle('on', b.dataset.k === kind)); $$('[data-w]', o).forEach(b => b.classList.toggle('on', days.has(+b.dataset.w))); $('#rd', o).style.display = kind === 'days' ? '' : 'none'; $('#rs', o).style.display = kind === 'times' ? '' : 'none'; $('#rv', o).textContent = freq; };
+  paint(); if (!r) setTimeout(() => $('#rn', o).focus(), 60);
+  o.onclick = e => {
+    if (e.target === o) return cl(); const k = e.target.closest('[data-k]'), w = e.target.closest('[data-w]'), st2 = e.target.closest('[data-s]');
+    if (k) { kind = k.dataset.k; if (kind === 'daily') days = new Set(ALLD); } if (w) { const d = +w.dataset.w; days.has(d) ? days.delete(d) : days.add(d); } if (st2) freq = Math.max(1, Math.min(7, freq + +st2.dataset.s)); paint();
+  };
+  const rx = $('#rx', o), rp = $('#rp', o);
+  if (rx) rx.onclick = () => { cl(); r.deleted_at = new Date().toISOString(); put('routines', r); if (g0) { g0.status = 'archived'; put('goals', g0); } render(true); toast('Routine deleted'); };
+  if (rp) rp.onclick = () => { cl(); r.status = r.status === 'paused' ? 'active' : 'paused'; put('routines', r); render(true); };
+  $('form', o).onsubmit = e => {
+    e.preventDefault(); const title = $('#rn', o).value.trim(); if (!title) return; if (kind === 'days' && !days.size) return toast('Pick at least one day');
+    const cat = $('#rc', o).value, dd = { title, kind: kind === 'times' ? 'times' : 'days', days: kind === 'times' ? [] : kind === 'daily' ? ALLD : [...days].sort(), freq: kind === 'times' ? freq : 1, priority: 2 }; cl();
+    const gd = { title, category: cat, track: true, track_mode: kind === 'times' ? 'weekly' : 'daily', freq: dd.freq, rest_days: kind === 'times' ? [] : ALLD.filter(x => !dd.days.includes(x)) };
+    let g = g0; if (g) { Object.assign(g, gd); put('goals', g); } else g = mk('goals', { ...gd, habit: true, level: 'weekly', priority: 2, metric: 'complete', weight: 1, status: 'active', current: 0, sort: 0, start_date: today() });
+    if (r) { Object.assign(r, dd, { goal_id: g.id }); put('routines', r); } else mk('routines', { ...dd, goal_id: g.id, status: 'active', start_date: today() });
+    genRoutines(); toast('Routine saved'); render(true);
+  };
+}
+function vRoutines() {
+  const rs = live('routines');
+  return `<a class="bk" href="#more">‹ More</a><h1>Routines</h1><p class="m">Things you repeat appear in Today by themselves and feed your streaks.</p><button class="b1" data-a="addrt">＋ New routine</button><div class="rows">${rs.map(r => { const g = get('goals', r.goal_id), s = g ? stats(g) : null, c = cc(g && g.category); return `<div class="row" data-a="rt" data-id="${r.id}"><span class="bd" style="--c:${c[1]}">${c[0]}</span><div class="gt"><b>${esc(r.title)}</b><span class="m">${routineText(r)}${r.status === 'paused' ? ' · paused' : ''}${s ? ' · 🔥 ' + s.cur : ''}</span></div>›</div>`; }).join('') || '<div class="empty"><div>🔁</div><b>No routines yet</b><span>Add things you repeat, like studying or the gym</span></div>'}</div>`;
+}
+function vReflect(d) {
+  d = d || today(); const ts = dayTasks(d), dn = ts.filter(t => t.status === 'done'), op = ts.filter(t => t.status === 'open'), e = get('journal', hid('daily' + d)), b = e && !e.deleted_at ? e.body : {};
+  const hard = b.hard != null ? b.hard : [b.difficulties, b.mistakes, b.improve].filter(Boolean).join('\n'), p = pct(dn.length, ts.length);
+  return `<a class="bk" href="#home">‹ Home</a><div class="ctr"><button class="ic" data-a="rday" data-id="${addD(d, -1)}">‹</button><b>${d === today() ? 'Reflect on today' : d}</b><button class="ic" data-a="rday" data-id="${addD(d, 1)}">›</button></div>
+<div class="card"><div class="ch"><b>${dn.length} of ${ts.length} done</b><span class="pc">${p}%</span></div>${bar(p, 'ok')}${dn.length ? `<p class="m">✓ ${dn.map(t => esc(t.title)).join(' · ')}</p>` : ''}${op.length ? `<p class="m">Not yet: ${op.map(t => esc(t.title)).join(' · ')}</p>` : ''}</div>
+<div class="card" id="rf2">${[['learned', 'What did I learn today?', b.learned], ['hard', 'What was hard — and what will I do better?', hard], ['tomorrow', 'Tomorrow’s focus', b.tomorrow]].map(([k, l, v]) => `<label class="m" style="display:block;margin-top:10px">${l}<textarea data-k="${k}" rows="3">${esc(v || '')}</textarea></label>`).join('')}
+<div class="rw"><button class="b2" data-a="plan" data-id="${addD(d, 1)}">＋ Plan tomorrow</button><button class="b1" data-a="refsave" data-id="${d}">Save</button></div></div>`;
+}
 const qform = (ph, attrs = '') => `<form class="qf" data-qf="task" ${attrs}><input id="qt" placeholder="${ph}" autocomplete="off" enterkeyhint="done"><button class="b1">Add</button></form>`;
 function vHome() {
   const t0 = today(), ts = dayTasks(t0), dn = ts.filter(t => t.status === 'done').length, left = ts.length - dn, h = new Date().getHours();
-  let set = live('goals').filter(g => !g.parent_id && g.status === 'active' && g.level !== 'daily'); const ann = set.filter(g => g.level === 'annual'); if (ann.length) set = ann;
+  let set = gl().filter(g => !g.parent_id && g.status === 'active' && g.level !== 'daily'); const ann = set.filter(g => g.level === 'annual'); if (ann.length) set = ann;
   const op = set.length ? Math.round(set.reduce((a, g) => a + prog(g), 0) / set.length) : 0, y = new Date().getFullYear(), exp = (Date.now() - new Date(y, 0, 1)) / (new Date(y + 1, 0, 1) - new Date(y, 0, 1)) * 100;
   const msg = !set.length ? 'Add your first goal to start tracking.' : op >= exp - 10 ? `You’re on track for your goals this ${ann.length ? 'year' : 'period'}!` : 'A bit behind the pace — small steps catch you up.';
   const sub = !ts.length ? 'Keep going. You’re making great progress.' : left ? `${left} task${left > 1 ? 's' : ''} left today. You’ve got this.` : 'All done today — great work!';
   const rows = [['daily', 'Daily Goals & Tasks', 'check', ts.length, dn, pct(dn, ts.length)], ...[['weekly', 'Weekly Goals', 'cal'], ['monthly', 'Monthly Goals', 'cal2'], ['quarterly', 'Quarterly Goals', 'cal3'], ['annual', 'Annual Goals', 'trophy']].map(([l, n, i]) => {
-    const gs = live('goals').filter(g => g.level === l && g.status !== 'archived'); return [l, n, i, gs.length, gs.filter(g => g.status === 'done' || prog(g) >= 100).length, gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0];
+    const gs = gl().filter(g => g.level === l && g.status !== 'archived'); return [l, n, i, gs.length, gs.filter(g => g.status === 'done' || prog(g) >= 100).length, gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0];
   })].map(([l, n, i, t, d, pr]) => `<a class="lv" href="#list/${l}" style="--c:${LC[l]}"><span class="li">${ico(i)}</span><span class="mid"><b>${n}</b><span class="m">${d} / ${t} completed</span></span><span class="rt2"><b>${pr}%</b>${bar(pr)}</span>${ico('chev', 'cv')}</a>`).join('');
-  const eod = get('reviews', hid('daily' + t0)), qa = (c, ic, l, at) => `<${at.startsWith('href') ? 'a' : 'button'} class="qa" ${at}><span class="qi" style="--c:${c}">${ico(ic)}</span>${l}</${at.startsWith('href') ? 'a' : 'button'}>`;
+  const eod = get('reviews', hid('daily' + t0)), evs = dayEvents(t0), top = ts.filter(t => t.status === 'open').sort((a, b) => (b.carried_count > 0) - (a.carried_count > 0) || byPri(a, b)).slice(0, 3);
+  const today3 = `<div class="qh"><h2>Today</h2><a href="#list/daily">See all ${ico('arrow')}</a></div>${evs.length || top.length ? `<div class="rows">${evs.map(e => eRow(e)).join('')}${top.map(tRow).join('')}</div>` : `<div class="empty"><div>${ts.length ? '🎉' : '🌤️'}</div><b>${ts.length ? 'All done for today' : 'Nothing planned yet'}</b><span>${ts.length ? 'Enjoy the rest of your day' : 'Tap ＋ to add a task, goal, event or routine'}</span></div>`}${left > top.length ? `<a class="m" href="#list/daily">+${left - top.length} more</a>` : ''}`;
   return `<div class="gr"><div><h1>${h < 12 ? 'Good Morning!' : h < 18 ? 'Good Afternoon!' : 'Good Evening!'} 👋</h1><p>${sub}</p></div><a class="dp" href="#calendar">${ico('cal')}${new Date().toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</a></div>
 <div class="pg">${MTN}<div class="pgt"><div class="pl">Overall Progress</div><div class="pn">${op}%</div><div class="pb"><i style="width:${op}%"></i></div><div class="pm">${msg}</div></div><a class="go" href="#list/${ann.length || !set.length ? 'annual' : 'weekly'}" aria-label="Open goals">${ico('chev')}</a></div>
-<div class="lvs">${rows}</div>
-<div class="qh"><h2>Quick Actions</h2><a href="#more">View All ${ico('arrow')}</a></div>
-<div class="qg">${qa('#2f80ff', 'plus', 'Add Goal', 'data-a="add" data-id="weekly"')}${qa('#22b866', 'check', 'Add Task', 'data-a="add" data-id="daily"')}${qa('#8b5cf6', 'cal', 'View Calendar', 'href="#calendar"')}${qa('#f59e0b', 'bars', 'View Analytics', 'href="#analytics"')}</div>
-<div class="eod"><span class="stv">${ico('star')}</span><div class="eo"><b>End-of-Day Review</b><span>${eod && !eod.deleted_at ? 'Written today ✓' : 'Take a moment to reflect on your day'}</span></div><a class="rvb" href="#review/daily/${t0}">Review ${ico('arrow')}</a></div>`;
+${today3}
+<div class="lvs" style="margin-top:14px">${rows}</div>
+<div class="eod"><span class="stv">${ico('star')}</span><div class="eo"><b>Reflect on your day</b><span>${eod && !eod.deleted_at ? 'Written today ✓' : 'Take a moment to look back and plan tomorrow'}</span></div><a class="rvb" href="#reflect/${t0}">Reflect ${ico('arrow')}</a></div>`;
 }
 function vList(l, d) {
   if (!LV.includes(l)) return vHome();
   if (l === 'daily') {
-    d = d || today(); const ts = dayTasks(d), dn = ts.filter(t => t.status === 'done').length;
+    d = d || today(); const ts = dayTasks(d), dn = ts.filter(t => t.status === 'done').length, evs = dayEvents(d);
     const eod = ts.filter(t => t.is_eod).sort(byPri), rest = ts.filter(t => !t.is_eod);
     const co = rest.filter(t => t.carried_count > 0 && t.status !== 'done').sort(byPri), main = rest.filter(t => !co.includes(t)).sort(byPri);
     const cn = live('tasks').filter(t => t.status === 'cancelled' && t.due_date === d);
     const sec = (h, a) => a.length ? `<h2>${h}</h2><div class="rows">${a.map(tRow).join('')}</div>` : '';
     return `<div class="ctr"><button class="ic" data-a="day" data-id="${addD(d, -1)}">‹</button><b>${d === today() ? 'Today' : d}</b><button class="ic" data-a="day" data-id="${addD(d, 1)}">›</button></div>
-<div class="chips"><a class="chip" href="#focus">Focus mode</a></div><div class="card"><div class="ch"><span>${dn} of ${ts.length} done</span><span class="pc">${pct(dn, ts.length)}%</span></div>${bar(pct(dn, ts.length), 'ok')}</div>
-${qform('＋ Add a task…', `data-d="${d}"`)}<button class="b2" data-a="addeod" data-id="${d}">＋ End-of-Day item</button>
-${sec('Carried over', co)}${sec('Tasks', main)}${sec('End-of-Day Review', eod)}${sec('Cancelled', cn)}${!ts.length ? '<p class="m">Nothing planned. Add your first task for this day.</p>' : ''}${d !== today() ? `<a href="#list/daily">Back to today</a>` : ''}`;
+<div class="card"><div class="ch"><span>${dn} of ${ts.length} done</span><span class="pc">${pct(dn, ts.length)}%</span></div>${bar(pct(dn, ts.length), 'ok')}</div>
+${qform('＋ Add a task…', `data-d="${d}"`)}<div class="chips"><button class="chip" data-a="addev" data-id="${d}">📌 Event</button><button class="chip" data-a="addeod" data-id="${d}">🌙 End-of-Day item</button><a class="chip" href="#focus">🎧 Focus</a></div>
+${evs.length ? `<h2>Events</h2><div class="rows">${evs.map(e => eRow(e)).join('')}</div>` : ''}${sec('Carried over', co)}${sec('Tasks', main)}${sec('End-of-Day Review', eod)}${sec('Cancelled', cn)}${!ts.length && !evs.length ? '<p class="m">Nothing planned. Add your first task for this day.</p>' : '<p class="m">Swipe right to finish · swipe left for options</p>'}${d !== today() ? `<a href="#list/daily">Back to today</a>` : ''}`;
   }
-  const gs = live('goals').filter(g => g.level === l && (U.gf === 'all' || g.status === U.gf)).sort((a, b) => (a.sort || 0) - (b.sort || 0));
-  return `<div class="gh" style="--c:${LC[l]}"><span class="bd lg">${LI[l]}</span><h1>${LN[l]}</h1></div><div class="chips">${['active', 'paused', 'done', 'archived', 'all'].map(f => `<button class="chip ${U.gf === f ? 'on' : ''}" data-a="gf" data-id="${f}">${f}</button>`).join('')}</div>
-<button class="b1" data-a="add" data-id="${l}">＋ New goal</button><div class="rows">${gs.map(gRow).join('') || '<div class="empty"><div>🌱</div><b>No goals here yet</b><span>Tap “New goal” to plant the first one</span></div>'}</div>`;
+  const gs = gl().filter(g => g.level === l && (U.gf === 'all' || g.status === 'active' || g.status === 'done')).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  return `<div class="gh" style="--c:${LC[l]}"><span class="bd lg">${LI[l]}</span><h1>${LN[l]}</h1></div>
+<button class="b1" data-a="add" data-id="${l}">＋ New goal</button><div class="rows">${gs.map(gRow).join('') || '<div class="empty"><div>🌱</div><b>No goals here yet</b><span>Tap “New goal” to plant the first one</span></div>'}</div>
+<button class="lnk" data-a="gf" data-id="${U.gf === 'all' ? 'active' : 'all'}">${U.gf === 'all' ? 'Hide paused & archived' : 'Show paused & archived'}</button>`;
 }
 function vGoal(id) {
   const g = get('goals', id); if (!g || g.deleted_at) return '<p class="m">Goal not found.</p>';
   const p = prog(g), kids = kidsOf(id).sort((a, b) => (a.sort || 0) - (b.sort || 0)), ts = live('tasks').filter(t => t.goal_id === id).sort((a, b) => (a.status === 'done') - (b.status === 'done') || a.due_date.localeCompare(b.due_date));
   const par = g.parent_id && get('goals', g.parent_id), dep = g.depends_on && get('goals', g.depends_on), leaf = !kids.length;
   const notes = live('journal').filter(j => j.kind === 'goal' && j.goal_id === id).sort((a, b) => b.entry_date.localeCompare(a.entry_date));
-  const hist = all('goal_history').filter(h => h.goal_id === id).length, num = ['numbers', 'pages', 'sessions'].includes(g.metric);
-  return `<a class="bk" href="#${par ? 'goal/' + par.id : 'list/' + g.level}">‹ ${par ? esc(par.title) : LN[g.level]}</a><div class="gh" style="--c:${cc(g.category)[1]}"><span class="bd lg">${cc(g.category)[0]}</span><h1>${esc(g.title)}</h1></div>
+  const hist = all('goal_history').filter(h => h.goal_id === id).length, num = ['numbers', 'pages', 'sessions'].includes(g.metric), canUpd = leaf && g.metric !== 'complete' && !(g.metric === 'steps' && ts.length);
+  return `<a class="bk" href="#${par ? 'goal/' + par.id : 'list/' + g.level}">‹ ${par ? esc(par.title) : LN[g.level]}</a><div class="gh" style="--c:${cc(g.category)[1]}"><span class="bd lg">${cc(g.category)[0]}</span><h1>${esc(g.title)}</h1><button class="ic" data-a="gm" data-id="${id}" aria-label="More">⋯</button></div>
 <div class="m">${LN[g.level]} · ${esc(g.category || '')} · ${PRI.find(x => x[0] == g.priority)?.[1] || ''} priority · ${g.status}${g.start_date ? ' · ' + g.start_date : ''}${g.end_date ? ' → ' + g.end_date : ''}</div>
 ${dep && prog(dep) < 100 && dep.status !== 'done' ? `<p class="err">Blocked by: <a href="#goal/${dep.id}">${esc(dep.title)}</a></p>` : ''}
 <div class="card"><div class="ch">${ring(p, 64, true, cc(g.category)[1])}<span class="m">${leaf && num ? `${g.current || 0} / ${g.target || '?'} ${g.metric}` : leaf && g.metric === 'percentage' ? 'manual %' : kids.length ? `${kids.length} parts` : ''}</span></div>${bar(p, p >= 100 ? 'ok' : '', cc(g.category)[1])}
-<div class="rw">${leaf && g.metric !== 'complete' && !(g.metric === 'steps' && ts.length) ? `<button class="b2" data-a="gp" data-id="${id}">Update progress</button>` : ''}<button class="b2" data-a="gd" data-id="${id}">${g.status === 'done' ? 'Reopen' : 'Mark done'}</button></div></div>
+<div class="rw">${canUpd ? `<button class="b2" data-a="gp" data-id="${id}">Update progress</button>` : `<button class="b2" data-a="gd" data-id="${id}">${g.status === 'done' ? 'Reopen' : 'Mark done'}</button>`}<button class="b1" data-a="fq">＋ Add step</button></div></div>
 ${g.description ? `<p>${esc(g.description)}</p>` : ''}
-<div class="rw"><button class="b2" data-a="ge" data-id="${id}">Edit</button><button class="b2" data-a="gs" data-id="${id}">Split into parts</button><button class="b2" data-a="gpz" data-id="${id}">${g.status === 'paused' ? 'Resume' : 'Pause'}</button><button class="b2" data-a="gar" data-id="${id}">${g.status === 'archived' ? 'Unarchive' : 'Archive'}</button></div>
-${kids.length ? '<h2>Parts</h2>' : ''}<div class="rows">${kids.map(k => `<div class="row"><a class="gt" href="#goal/${k.id}" style="color:var(--tx)"><b>${esc(k.title)}</b><span class="m">${k.level}${k.weight != 1 ? ' · weight ' + k.weight : ''}</span>${bar(prog(k))}</a><span class="pc">${prog(k)}%</span><button class="ic" data-a="up" data-id="${k.id}">↑</button><button class="ic" data-a="dn" data-id="${k.id}">↓</button></div>`).join('')}</div>
-<button class="b2" data-a="addkid" data-id="${id}">＋ Sub-goal</button>
+${kids.length ? `<h2>Parts</h2><div class="rows">${kids.map(k => `<a class="row" href="#goal/${k.id}" style="color:var(--tx)"><div class="gt"><b>${esc(k.title)}</b><span class="m">${k.level}${k.weight != 1 ? ' · weight ' + k.weight : ''}</span>${bar(prog(k))}</div><span class="pc">${prog(k)}%</span></a>`).join('')}</div>` : ''}
 <h2>Steps</h2>${ts.length ? `<div class="rows">${ts.map(tRow).join('')}</div>` : ''}${qform('＋ Add a step…', `data-g="${id}"`)}${!ts.length && !kids.length ? '<p class="m">Add small steps — progress fills in as you finish them.</p>' : ''}
 <h2>Goal journal</h2><div class="card"><textarea id="gn" rows="2" placeholder="What did you learn or notice?"></textarea><div class="rw"><button class="b2" data-a="gnote" data-id="${id}">Add note</button></div>${notes.map(n => `<p><span class="m">${n.entry_date}</span><br>${esc(n.body.text)}</p>`).join('')}</div>
-<p class="m">${hist} saved version${hist === 1 ? '' : 's'} of this plan · tasks should be linked to the lowest-level goal so progress is never counted twice.</p>
-<button class="b3" data-a="gdel" data-id="${id}">Move goal to Trash</button>`;
+<p class="m">${hist} saved version${hist === 1 ? '' : 's'} of this plan · link tasks to the lowest-level goal so progress is never counted twice.</p>`;
 }
 function calMini(g, st2) {
   const t0 = today(), ym = t0.slice(0, 7), dim = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(), off = (pd(ym + '-01').getDay() + 6) % 7;
@@ -413,7 +508,7 @@ function vCons() {
   const gs = live('goals').filter(g => g.track && g.status !== 'archived');
   return `<h1>Consistency</h1>${gs.map(g => {
     const s = stats(g), u = g.track_mode === 'weekly' ? 'weeks' : 'days';
-    return `<section class="card cs" style="--c:${cc(g.category)[1]}"><div class="ch"><a class="ct" href="#goal/${g.id}">${cc(g.category)[0]} ${esc(g.title)}</a><span class="m">${g.track_mode === 'weekly' ? g.freq + '× / week' : 'daily'}</span></div>
+    return `<section class="card cs" style="--c:${cc(g.category)[1]}"><div class="ch"><a class="ct" href="${g.habit ? '#routines' : '#goal/' + g.id}">${cc(g.category)[0]} ${esc(g.title)}</a><span class="m">${g.track_mode === 'weekly' ? g.freq + '× / week' : 'daily'}</span></div>
 <div class="kp"><div><b>${s.cur}</b><span>Current ${u}</span></div><div><b>${s.best}</b><span>Best ${u}</span></div><div><b>${s.pct}%</b><span>This month</span></div></div>
 <div class="m">${s.inMonth} ${g.track_mode === 'weekly' ? 'sessions' : 'days done'} this month · tap a day to mark it</div>${calMini(g, s)}
 ${s.missed.length ? `<p class="m">Missed (last 30 days): ${s.missed.slice(0, 12).map(d => d.slice(5)).join(', ')}${s.missed.length > 12 ? '…' : ''}</p>` : ''}</section>`;
@@ -436,7 +531,7 @@ function vAn() {
   const cats = {}; P.forEach(t => { const g = t.goal_id && get('goals', t.goal_id), c = g?.category || 'Unlinked'; cats[c] = cats[c] || [0, 0]; cats[c][1]++; if (t.status === 'done') cats[c][0]++; });
   const cl = Object.entries(cats).map(([c, v]) => ({ c, d: v[0], n: v[1], p: pct(v[0], v[1]) })).sort((a, b) => b.p - a.p);
   const y = to.slice(0, 4), yr = Array.from({ length: 12 }, (_, i) => { const m = `${y}-${pad(i + 1)}`, a = T.filter(t => t.status !== 'cancelled' && t.original_date.startsWith(m)); return { l: String(i + 1), a: a.length, b: a.filter(t => t.status === 'done').length }; });
-  const gd = live('goals').filter(g => g.end_date && g.end_date >= from && g.end_date <= to);
+  const gd = gl().filter(g => g.end_date && g.end_date >= from && g.end_date <= to);
   const q = (l, a, b) => `<button class="chip" data-a="rng" data-id="${a}|${b}">${l}</button>`;
   return `<h1>Analytics</h1><div class="chips">${q('7d', addD(t0, -6), t0)}${q('30d', addD(t0, -29), t0)}${q('90d', addD(t0, -89), t0)}${q('This year', t0.slice(0, 4) + '-01-01', t0)}${q('All', T.reduce((m, t) => t.original_date < m ? t.original_date : m, t0), t0)}</div>
 <div class="rw"><label class="m">From<input type="date" data-u="from" value="${from}"></label><label class="m">To<input type="date" data-u="to" value="${to}"></label></div>
@@ -446,25 +541,26 @@ ${cl.length > 1 ? `<p class="m">Most progress: ${esc(cl[0].c)} · Least committe
 <h2>Goals due in this period</h2><div class="rows">${gd.map(gRow).join('') || '<p class="m" style="padding:12px">None.</p>'}</div>
 <h2>Year ${y}</h2><div class="card">${chart(yr)}</div><p class="m">Numbers come from the permanent history (original date, completion date, carry-overs), not just today's task status.</p>`;
 }
-const JQ = [['done', 'What did I accomplish today?'], ['learned', 'What did I learn from today’s goals?'], ['difficulties', 'What difficulties did I face?'], ['mistakes', 'What mistakes did I make?'], ['improve', 'What can I develop in myself?'], ['tomorrow', 'What will I do better tomorrow?']];
-function vJournal(d) {
-  d = d || today(); const e = get('journal', hid('daily' + d)), b = e && !e.deleted_at ? e.body : {};
-  const list = live('journal').sort((a, b) => b.entry_date.localeCompare(a.entry_date)).slice(0, 40);
-  return `<h1>Journal</h1><div class="card"><label class="m">Date<input type="date" value="${d}" data-a="jdate"></label><div id="jf">${JQ.map(([k, l]) => `<label class="m" style="display:block;margin-top:10px">${l}<textarea data-k="${k}" rows="2">${esc(b[k] || '')}</textarea></label>`).join('')}</div><div class="rw"><button class="b1" data-a="jsave" data-id="${d}">Save entry</button></div></div>
-<h2>Past entries</h2><div class="rows">${list.map(j => { const g = j.goal_id && get('goals', j.goal_id); return `<a class="row" ${j.kind === 'daily' ? `href="#journal/${j.entry_date}"` : `href="#goal/${j.goal_id}"`} style="color:var(--tx)"><div class="gt"><b>${j.entry_date}${g ? ' · ' + esc(g.title) : ''}</b><span class="m">${esc((j.kind === 'daily' ? Object.values(j.body).find(Boolean) : j.body.text) || '').slice(0, 90)}</span></div></a>`; }).join('') || '<p class="m" style="padding:12px">No entries yet.</p>'}</div>`;
+function vJournal() {
+  const list = live('journal').sort((a, b) => b.entry_date.localeCompare(a.entry_date)).slice(0, 60);
+  const snip = j => esc((j.kind === 'daily' ? (j.body.learned || j.body.hard || j.body.tomorrow || Object.values(j.body).find(Boolean)) : j.body.text) || '').slice(0, 90);
+  return `<a class="bk" href="#more">‹ More</a><h1>Journal</h1><a class="b1" style="display:block;text-align:center" href="#reflect/${today()}">Reflect on today</a><h2>Entries</h2><div class="rows">${list.map(j => { const g = j.goal_id && get('goals', j.goal_id); return `<a class="row" href="${j.kind === 'daily' ? '#reflect/' + j.entry_date : '#goal/' + j.goal_id}" style="color:var(--tx)"><div class="gt"><b>${j.entry_date}${g ? ' · ' + esc(g.title) : ''}</b><span class="m">${snip(j)}</span></div></a>`; }).join('') || '<p class="m" style="padding:12px">No entries yet.</p>'}</div>`;
 }
 function vCal(ym) {
   ym = ym || today().slice(0, 7); const [y, m] = ym.split('-').map(Number), dim = new Date(y, m, 0).getDate(), off = (new Date(y, m - 1, 1).getDay() + 6) % 7, t0 = today();
   const step = n => { const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
   let h = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="dh">${x}</span>`).join('') + '<span></span>'.repeat(off);
-  const T = live('tasks').filter(t => t.status !== 'cancelled'), G = live('goals').filter(g => g.end_date && g.status !== 'archived');
+  const T = live('tasks').filter(t => t.status !== 'cancelled'), G = gl().filter(g => g.end_date && g.status !== 'archived'), E = live('events');
   for (let i = 1; i <= dim; i++) {
-    const d = `${ym}-${pad(i)}`, o = T.filter(t => t.due_date === d && t.status === 'open').length, dn = T.filter(t => t.completed_date === d).length, dl = G.filter(g => g.end_date === d).length;
-    h += `<a class="d ${d === t0 ? 'td' : ''}" href="#list/daily/${d}" style="color:var(--tx)">${i}<span class="dots">${o ? '<i style="background:var(--ac)"></i>' : ''}${dn ? '<i style="background:var(--ok)"></i>' : ''}${dl ? '<i style="background:var(--er)"></i>' : ''}</span></a>`;
+    const d = `${ym}-${pad(i)}`, o = T.filter(t => t.due_date === d && t.status === 'open').length, dn = T.filter(t => t.completed_date === d).length, dl = G.filter(g => g.end_date === d).length, ne = E.filter(e => e.event_date === d).length;
+    h += `<a class="d ${d === t0 ? 'td' : ''}" href="#list/daily/${d}" style="color:var(--tx)">${i}<span class="dots">${ne ? '<i style="background:#8b5cf6"></i>' : ''}${o ? '<i style="background:var(--ac)"></i>' : ''}${dn ? '<i style="background:var(--ok)"></i>' : ''}${dl ? '<i style="background:var(--er)"></i>' : ''}</span></a>`;
   }
-  const up = G.filter(g => g.end_date >= t0 && g.status !== 'done').sort((a, b) => a.end_date.localeCompare(b.end_date)).slice(0, 8);
-  return `<a class="bk" href="#home">‹ Home</a><div class="ctr"><span><button class="ic" data-a="cal" data-id="${y - 1}-${pad(m)}">«</button><button class="ic" data-a="cal" data-id="${step(-1)}">‹</button></span><b>${new Date(y, m - 1).toLocaleDateString('en', { month: 'long', year: 'numeric' })}</b><span><button class="ic" data-a="cal" data-id="${step(1)}">›</button><button class="ic" data-a="cal" data-id="${y + 1}-${pad(m)}">»</button></span></div>
-<div class="cal"><div class="grid">${h}</div></div><p class="m">Blue: open tasks · Green: completed · Red: goal deadline</p><h2>Upcoming deadlines</h2><div class="rows">${up.map(gRow).join('') || '<p class="m" style="padding:12px">None.</p>'}</div>`;
+  const up = G.filter(g => g.end_date >= t0 && g.status !== 'done').sort((a, b) => a.end_date.localeCompare(b.end_date)).slice(0, 6);
+  const upE = E.filter(e => e.event_date >= t0).sort((a, b) => (a.event_date + (a.event_time || '')).localeCompare(b.event_date + (b.event_time || ''))).slice(0, 6);
+  return `<div class="ctr"><span><button class="ic" data-a="cal" data-id="${y - 1}-${pad(m)}">«</button><button class="ic" data-a="cal" data-id="${step(-1)}">‹</button></span><b>${new Date(y, m - 1).toLocaleDateString('en', { month: 'long', year: 'numeric' })}</b><span><button class="ic" data-a="cal" data-id="${step(1)}">›</button><button class="ic" data-a="cal" data-id="${y + 1}-${pad(m)}">»</button></span></div>
+<button class="b1" data-a="addev" data-id="${t0}">📌 Remind me of an event</button>
+<div class="cal"><div class="grid">${h}</div></div><p class="m">Purple: events · Blue: open tasks · Green: done · Red: goal deadline · tap a day to open it</p>
+${upE.length ? `<h2>Upcoming events</h2><div class="rows">${upE.map(e => eRow(e, true)).join('')}</div>` : ''}${up.length ? `<h2>Goal deadlines</h2><div class="rows">${up.map(gRow).join('')}</div>` : ''}`;
 }
 function vFocus() {
   const t0 = today(), ts = dayTasks(t0), dn = ts.filter(t => t.status === 'done').length, op = ts.filter(t => t.status === 'open').sort(byPri);
@@ -483,10 +579,10 @@ function vRevs() {
 <h2>Previous</h2><div class="rows">${live('reviews').sort((a, b) => b.period_key.localeCompare(a.period_key)).map(r => `<a class="row" href="#review/${r.period}/${r.period_key}" style="color:var(--tx)"><div class="gt"><b>${r.period} · ${r.period_key}</b></div>›</a>`).join('')}</div>`;
 }
 function vRev(p, k) {
-  if (!REV[p]) return vRevs();
+  if (p === 'daily') return vReflect(k); if (!REV[p]) return vRevs();
   const e = get('reviews', hid(p + k)), a = e && !e.deleted_at ? e.answers : {}, t0 = today();
   let from, to; if (p === 'daily') from = to = k; else if (p === 'monthly') { from = k + '-01'; to = k + '-31'; } else { from = k + '-01-01'; to = k + '-12-31'; }
-  const s = dStats(from, to), gdone = live('goals').filter(g => g.end_date && g.end_date >= from && g.end_date <= to), late = gdone.filter(g => g.end_date < t0 && prog(g) < 100 && g.status !== 'done');
+  const s = dStats(from, to), gdone = gl().filter(g => g.end_date && g.end_date >= from && g.end_date <= to), late = gdone.filter(g => g.end_date < t0 && prog(g) < 100 && g.status !== 'done');
   const doneT = live('tasks').filter(t => t.completed_date >= from && t.completed_date <= to);
   return `<a class="bk" href="#reviews">‹ Reviews</a><h1>${p[0].toUpperCase() + p.slice(1)} review</h1><div class="m">${k}</div>
 <div class="card"><div class="kp"><div><b>${pct(s.d, s.n)}%</b><span>Completion</span></div><div><b>${s.d}/${s.n}</b><span>Tasks done</span></div><div><b>${gdone.filter(g => g.status === 'done' || prog(g) >= 100).length}</b><span>Goals completed</span></div></div>
@@ -505,10 +601,10 @@ function vSearch() {
   return `<a class="bk" href="#home">‹ Home</a><h1>Search</h1><input id="q" placeholder="Search goals and tasks" autofocus><div id="qr"></div>`;
 }
 function vMore() {
-  const L = [['#consistency', '🔥', 'Streaks & consistency', '#ff9f0a'], ['#search', '🔎', 'Search goals & tasks', '#0a84ff'], ['#calendar', '📅', 'Calendar', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#reviews', '🧭', 'Daily / Monthly / Annual reviews', '#30d158'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
+  const L = [['#routines', '🔁', 'Routines & habits', '#22b866'], ['#consistency', '🔥', 'Streaks & consistency', '#ff9f0a'], ['#journal', '📓', 'Journal', '#8b5cf6'], ['#reviews', '🧭', 'Monthly & annual reviews', '#30d158'], ['#search', '🔎', 'Search goals & tasks', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
   return `<h1>More</h1><div class="rows">${L.map(([h, ic, l, c]) => `<a class="row" href="${h}" style="color:var(--tx);--c:${c}"><span class="bd">${ic}</span><div class="gt"><b>${l}</b></div>›</a>`).join('')}</div>
 <div class="rw"><button class="b2" data-a="notif">Enable reminders</button>${sb ? (S.uid && S.uid !== 'local' ? '<button class="b2" data-a="signout">Sign out</button>' : '<button class="b2" data-a="signin">Sign in</button>') : ''}</div>
-<p class="m">Reminders fire while the app is open. ${sb ? '' : 'Supabase is not configured: data stays on this device only.'}</p><p class="m">Install: Safari → Share → Add to Home Screen.</p>`;
+<p class="m">In-app reminders fire while the app is open. For events, use “Add to iPhone Calendar” to be reminded even when it is closed. ${sb ? '' : 'Supabase is not configured: data stays on this device only.'}</p><p class="m">Install: Safari → Share → Add to Home Screen.</p>`;
 }
 function showAuth(msg = '') {
   $('#app').innerHTML = `<form class="auth card" id="af"><h1>Sign in</h1><p class="m">Your goals sync across iPhone and iPad.</p><label class="m">Email<input type="email" id="em" required autocomplete="email"></label><label class="m">Password<input type="password" id="pw" required minlength="6" autocomplete="current-password"></label><div class="rw"><button class="b1" data-m="in">Sign in</button><button type="button" class="b2" data-m="up">Create account</button></div><div class="err">${esc(msg)}</div></form>`;
@@ -526,12 +622,12 @@ function onUser(u) {
   else if (S.uid && S.uid !== u.id) { TB.forEach(t => { S.d[t] = {}; S.dirty[t] = {}; S.pulled[t] = null; }); S.conf = []; } S.uid = u.id; save(); start(); }
 
 // ───────── router & actions ─────────
-const V = { home: vHome, list: vList, goal: vGoal, consistency: vCons, analytics: vAn, journal: vJournal, more: vMore, calendar: vCal, focus: vFocus, reviews: vRevs, review: vRev, trash: vTrash, backup: vBackup, search: vSearch };
+const V = { routines: vRoutines, reflect: vReflect, home: vHome, list: vList, goal: vGoal, consistency: vCons, analytics: vAn, journal: vJournal, more: vMore, calendar: vCal, focus: vFocus, reviews: vRevs, review: vRev, trash: vTrash, backup: vBackup, search: vSearch };
 function render(keep) {
   const [v, a, b] = (location.hash.slice(1) || 'home').split('/'), y = window.scrollY;
   document.body.classList.toggle('fx', v === 'focus');
   $('#app').innerHTML = (V[v] || vHome)(a, b);
-  const tab = { home: 'home', list: 'home', goal: 'home', focus: 'home', calendar: 'calendar', analytics: 'analytics', journal: 'journal' }[v] || 'more'; $$('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === tab)); updateBell();
+  const tab = { home: 'home', list: 'home', goal: 'home', focus: 'home', reflect: 'home', calendar: 'calendar', analytics: 'analytics' }[v] || 'more'; $$('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === tab)); updateBell();
   if (v === 'backup') $('#imp').onchange = importFile;
   if (v === 'search') $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $('#qr').innerHTML = q.length < 2 ? '' : `<div class="rows">${live('goals').filter(g => (g.title + ' ' + (g.description || '')).toLowerCase().includes(q)).map(gRow).join('')}${live('tasks').filter(t => (t.title + ' ' + (t.notes || '')).toLowerCase().includes(q)).map(tRow).join('')}</div>`; };
   if (keep !== true) { const ap = $('#app'); ap.classList.remove('enter'); void ap.offsetWidth; ap.classList.add('enter'); }
@@ -552,8 +648,16 @@ const A = {
     const ts = dayTasks(today()); if (!was && ts.length && ts.every(x => x.status === 'done') && location.hash.replace('#', '').split('/')[0] !== 'goal') { burst(); toast('All done for today 🎉'); buzz([20, 40, 20]); }
   },
   tm: id => taskMenu(get('tasks', id)),
+  plus: () => menu('Add', [['✅  Task', () => quickTask()], ['🎯  Goal', () => quickGoal({})], ['📌  Event with reminder', () => eventForm(null, { event_date: today() })], ['🔁  Routine (repeats by itself)', () => routineForm()], ['🌙  Reflect on today', () => { location.hash = '#reflect/' + today(); }]]),
+  addev: d => eventForm(null, { event_date: d }), em: id => eventMenu(get('events', id)),
+  rt: id => routineForm(get('routines', id)), addrt: () => routineForm(),
+  gm: id => { const g = get('goals', id); menu(g.title, [['Edit', () => A.ge(id)], ['Split into parts', () => A.gs(id)], ['Add a sub-goal', () => A.addkid(id)], [g.status === 'done' ? 'Reopen' : 'Mark done', () => A.gd(id)], [g.status === 'paused' ? 'Resume' : 'Pause', () => A.gpz(id)], [g.status === 'archived' ? 'Unarchive' : 'Archive', () => A.gar(id)], ['Move to Trash', () => { delGoal(id); location.hash = '#list/' + g.level; }, 'd']]); },
+  fq: () => { const i = $('#qt'); if (i) { i.scrollIntoView({ block: 'center', behavior: 'smooth' }); i.focus(); } },
+  rday: d => { location.hash = '#reflect/' + d; }, plan: d => quickTask({ due_date: d }),
+  refsave: d => { const a = {}; $$('#rf2 textarea').forEach(x => a[x.dataset.k] = x.value.trim()); const id = hid('daily' + d), e = get('journal', id); if (e) { e.body = a; e.deleted_at = null; put('journal', e); } else mk('journal', { id, kind: 'daily', goal_id: null, entry_date: d, body: a });
+    const ts = dayTasks(d), ans = { done: ts.filter(t => t.status === 'done').map(t => t.title).join(', '), notdone: ts.filter(t => t.status === 'open').map(t => t.title).join(', '), learned: a.learned, improve: a.hard }, r = get('reviews', id); if (r) { r.answers = ans; r.deleted_at = null; put('reviews', r); } else mk('reviews', { id, period: 'daily', period_key: d, answers: ans }); toast('Saved'); },
   add: l => l === 'daily' ? quickTask() : quickGoal({ level: l }),
-  moon: () => { const r = document.documentElement, dk = r.dataset.theme === 'dark' || (!r.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches), n = dk ? 'light' : 'dark'; r.dataset.theme = n; localStorage.setItem('gt_theme', n); },
+  moon: () => { const r = document.documentElement, dk = r.dataset.theme === 'dark' || (!r.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches), n = dk ? 'light' : 'dark'; r.dataset.theme = n; localStorage.setItem('gt_theme', n); themeColor(); },
   bell: () => { const a = alerts(); menu('Notifications', a.length ? a.map(([l, h]) => [l, () => { location.hash = h; }]) : [['You’re all caught up 🎉', () => { }]]); },
   addtask: d => taskForm(null, { due_date: d }), addeod: d => taskForm(null, { due_date: d, is_eod: true }),
   addgt: id => taskForm(null, { goal_id: id }),
@@ -570,8 +674,6 @@ const A = {
   gnote: id => { const x = $('#gn').value.trim(); if (!x) return; mk('journal', { kind: 'goal', goal_id: id, entry_date: today(), body: { text: x } }); render(true); },
   ck: (id, b) => { const d = b.dataset.d, on = !stats(get('goals', id)).set.has(d); setCheck(id, d, on); render(true); },
   rng: v => { [U.from, U.to] = v.split('|'); render(true); },
-  jdate: (id, b) => { location.hash = '#journal/' + b.value; },
-  jsave: d => { const body = {}; $$('#jf textarea').forEach(x => body[x.dataset.k] = x.value.trim()); const id = hid('daily' + d), e = get('journal', id); if (e) { e.body = body; e.deleted_at = null; put('journal', e); } else mk('journal', { id, kind: 'daily', goal_id: null, entry_date: d, body }); toast('Journal saved'); },
   rsave: () => { const f = $('#rf'), answers = {}; $$('textarea', f).forEach(x => answers[x.dataset.k] = x.value.trim()); const id = hid(f.dataset.p + f.dataset.k), e = get('reviews', id); if (e) { e.answers = answers; e.deleted_at = null; put('reviews', e); } else mk('reviews', { id, period: f.dataset.p, period_key: f.dataset.k, answers }); toast('Review saved'); },
   rest: v => { const [t, id] = v.split('|'); restore(t, id); render(true); toast('Restored'); },
   export: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'goal-tracker', v: 1, at: new Date().toISOString(), data: S.d })], { type: 'application/json' })); a.download = `goal-tracker-backup-${today()}.json`; a.click(); },
@@ -581,8 +683,8 @@ const A = {
   notif: () => 'Notification' in window ? Notification.requestPermission().then(p => toast('Notifications: ' + p)) : toast('Not supported in this browser'),
   signout: async () => { await sb.auth.signOut(); S.uid = null; save(); showAuth(); }, signin: () => showAuth()
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && b.tagName !== 'INPUT') A[b.dataset.a]?.(b.dataset.id, b, e); });
-document.addEventListener('change', e => { const b = e.target; if (b.dataset.u) { U[b.dataset.u] = b.value; render(true); } else if (b.dataset.a === 'jdate') A.jdate(null, b); });
+document.addEventListener('click', e => { if (U.swAt && Date.now() - U.swAt < 350) return; const b = e.target.closest('[data-a]'); if (b && b.tagName !== 'INPUT') A[b.dataset.a]?.(b.dataset.id, b, e); });
+document.addEventListener('change', e => { const b = e.target; if (b.dataset.u) { U[b.dataset.u] = b.value; render(true); } });
 document.addEventListener('submit', e => {
   const f = e.target; if (f.dataset.qf !== 'task') return; e.preventDefault();
   const i = $('input', f); let title = i.value.trim(); if (!title) return;
@@ -591,23 +693,35 @@ document.addEventListener('submit', e => {
   mk('tasks', { title, goal_id: f.dataset.g || null, due_date: due, original_date: due, priority: pri, status: 'open', carried_count: 0, is_eod: false });
   buzz(8); render(true); setTimeout(() => { const n = $('#qt'); n && n.focus(); }, 30);
 });
+let sx = 0, sy = 0, sel = null, sdx = 0, smv = false;
+document.addEventListener('touchstart', e => { const r = e.target.closest('[data-sw]'); if (!r || e.target.closest('button')) { sel = null; return; } sel = r; r.parentElement.classList.add('on'); sx = e.touches[0].clientX; sy = e.touches[0].clientY; sdx = 0; smv = false; r.style.transition = 'none'; }, { passive: true });
+document.addEventListener('touchmove', e => {
+  if (!sel) return; const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+  if (!smv && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) { sel.style.transform = ''; sel.parentElement.classList.remove('on'); sel = null; return; }
+  if (Math.abs(dx) > 10) { smv = true; sdx = Math.max(-130, Math.min(130, dx)); sel.style.transform = `translateX(${sdx}px)`; if (e.cancelable) e.preventDefault(); }
+}, { passive: false });
+document.addEventListener('touchend', () => {
+  if (!sel) return; const r = sel, id = r.dataset.sw, dx = sdx; sel = null; r.parentElement.classList.remove('on'); r.style.transition = 'transform .2s'; r.style.transform = '';
+  if (smv) { U.swAt = Date.now(); if (dx > 80) A.tg(id); else if (dx < -80) taskMenu(get('tasks', id)); }
+});
 addEventListener('hashchange', () => render());
 addEventListener('online', sync);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.uid) { if (carry()) render(true); sync(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.uid) { if (carry() + genRoutines()) render(true); sync(); } });
 
 // reminders (fire while the app is open)
 function notify(m) { toast('⏰ ' + m); if ('Notification' in window && Notification.permission === 'granted') try { new Notification(m); } catch (_) { } }
 setInterval(() => {
   const seen = JSON.parse(localStorage.getItem('gt_n') || '{}'), now = Date.now();
   [...live('tasks').filter(t => t.status === 'open'), ...live('goals').filter(g => g.status === 'active')].forEach(x => { if (x.remind_at && new Date(x.remind_at) <= now && !seen[x.id + x.remind_at]) { seen[x.id + x.remind_at] = 1; notify(x.title); } });
+  live('events').forEach(e => { const r = evRemind(e), k = 'e' + e.id + e.event_date + e.event_time + e.remind_min; if (r && r <= now && now - r < 864e5 && !seen[k]) { seen[k] = 1; notify(e.title + (e.event_time ? ' · ' + e.event_time : '')); } });
   localStorage.setItem('gt_n', JSON.stringify(seen));
 }, 30000);
 
 // ───────── boot ─────────
-function start() { carry(); render(); sync(); }
+function start() { carry(); genRoutines(); render(); sync(); }
 chrome();
 (async function boot() {
-  const th = localStorage.getItem('gt_theme'); if (th) document.documentElement.dataset.theme = th;
+  const th = localStorage.getItem('gt_theme'); if (th) document.documentElement.dataset.theme = th; try { themeColor(); } catch (_) { }
   if (!C.SUPABASE_URL) { S.uid = S.uid || 'local'; save(); return start(); } // no cloud configured: local-only mode
   if (!sb) return S.uid ? start() : ($('#app').innerHTML = '<p class="card">Connect to the internet once to load the sync library, then reload.</p>');
   const { data } = await sb.auth.getSession();
