@@ -10,7 +10,25 @@ const CATS = ['Medical / Career', 'Learning', 'Fitness / Health', 'Personal', 'F
 const MET = [['complete', 'Complete / Incomplete'], ['percentage', 'Percentage'], ['steps', 'Steps (tasks)'], ['numbers', 'Numbers'], ['pages', 'Pages'], ['sessions', 'Sessions']];
 const DN = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const PRI = [[1, 'Low'], [2, 'Medium'], [3, 'High']];
-const LC = { daily: '#0a84ff', weekly: '#32ade6', monthly: '#30d158', quarterly: '#ff9f0a', annual: '#bf5af2' };
+const LC = { daily: '#22b866', weekly: '#8b5cf6', monthly: '#2f80ff', quarterly: '#f59e0b', annual: '#a855f7' };
+const IC = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5" stroke-width="2.8"/>', plus: '<path d="M12 5v14M5 12h14" stroke-width="2.6"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/><circle cx="9" cy="14.5" r=".9"/><circle cx="12" cy="14.5" r=".9"/><circle cx="15" cy="14.5" r=".9"/>',
+  cal2: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/><circle cx="8.5" cy="13.5" r=".9"/><circle cx="12" cy="13.5" r=".9"/><circle cx="15.5" cy="13.5" r=".9"/><circle cx="8.5" cy="17" r=".9"/><circle cx="12" cy="17" r=".9"/>',
+  cal3: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M4 15h16M10 10v10M15 10v10"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5.5a2.5 2.5 0 0 0 2.8 3.6M16 6h2.5a2.5 2.5 0 0 1-2.8 3.6M12 13v4M9 20h6M10 17h4"/>',
+  bars: '<path d="M6 20v-7M12 20V6M18 20v-11" stroke-width="3"/>',
+  star: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z" fill="currentColor"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" fill="currentColor"/>',
+  bell: '<path d="M6 17v-6a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21.5h4"/>',
+  home: '<path class="f" d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/>',
+  book: '<path d="M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13C17 4 14 4.5 12 6zM12 6v13"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  chev: '<path d="M9 5l7 7-7 7" stroke-width="2.4"/>', arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>'
+};
+const ico = (n, c = '') => `<svg class="si ${c}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+const LOGO = '<svg class="lgo" viewBox="0 0 24 24" fill="none"><rect x="3" y="14" width="4.2" height="7" rx="1.3" fill="#3b4bd8"/><rect x="9.8" y="10" width="4.2" height="11" rx="1.3" fill="#3b4bd8"/><rect x="16.6" y="12" width="4.2" height="9" rx="1.3" fill="#3b4bd8"/><path d="M4 9.5l5-4 3.5 2.3L19 3.5M15 3.3h4.2v4.2" stroke="#3b4bd8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const MTN = '<svg class="mt" viewBox="0 0 320 200" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"><defs><linearGradient id="mk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#93a8dc"/><stop offset="1" stop-color="#5a72ab"/></linearGradient><linearGradient id="ms" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fde3d0" stop-opacity=".7"/></linearGradient></defs><rect width="320" height="200" fill="url(#ms)"/><path d="M0 150L55 108 98 136 150 92 205 140 262 108 320 148V200H0z" fill="#b9c7e9" opacity=".8"/><path d="M105 200L216 50 320 200z" fill="url(#mk)"/><path d="M216 50L320 200H236L228 124z" fill="#f0a77f" opacity=".7"/><path d="M205 72L216 50 227 76 219 70 212 79z" fill="#fff" opacity=".75"/><path d="M216 50V26" stroke="#6b5b7b" stroke-width="1.8"/><path d="M216 26l18 5-18 6z" fill="#f08a5d"/><path d="M0 200v-36q70-26 140 6t180-14v44z" fill="#7d9c6a"/><path d="M258 172l8-27 8 27zM279 174l7-22 7 22zM299 170l8-29 8 29z" fill="#3f6b4a"/></svg>';
 const LI = { weekly: '📅', monthly: '🌙', quarterly: '🎯', annual: '🏆' };
 const CC = { 'Medical / Career': ['🩺', '#ff453a'], 'Learning': ['📚', '#0a84ff'], 'Fitness / Health': ['💪', '#30d158'], 'Personal': ['✨', '#bf5af2'], 'Financial': ['💰', '#ff9f0a'], 'Other': ['🔹', '#8e8e93'] };
 const cc = c => CC[c] || CC.Other;
@@ -48,7 +66,7 @@ let tt; function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden =
 const all = t => Object.values(S.d[t]);
 const live = t => all(t).filter(r => !r.deleted_at);
 const get = (t, id) => S.d[t][id];
-let st = t => { const e = $('#st'); if (e) e.textContent = t; };
+let st = t => { const e = $('#st'); if (e) { e.title = t; e.className = /Synced/.test(t) ? 'ok' : /error/i.test(t) ? 'bad' : /Syncing/.test(t) ? 'sy' : ''; } };
 function put(t, r) { r.updated_at = new Date().toISOString(); S.d[t][r.id] = r; S.dirty[t][r.id] = 1; save(); sync(); }
 function mk(t, o) { const r = { id: crypto.randomUUID(), user_id: S.uid, created_at: new Date().toISOString(), deleted_at: null, ...o }; put(t, r); return r; }
 let syncing = false, again = false;
@@ -303,18 +321,50 @@ function quickGoal(pre = {}) { // one field + a period; everything else is optio
     if (pre.parent_id) { toast('Sub-goal added'); render(true); } else location.hash = '#goal/' + n.id;
   };
 }
+function quickTask(pre = {}) {
+  let off = pre.due_date && pre.due_date > today() ? 1 : 0, imp = false;
+  const o = document.createElement('div'); o.className = 'ov';
+  o.innerHTML = `<form class="sh"><h3>New task</h3><input id="qk" placeholder="What needs doing?" autocomplete="off" required><div class="chips"><button type="button" class="chip" data-d="0">Today</button><button type="button" class="chip" data-d="1">Tomorrow</button><button type="button" class="chip" data-p="1">⭐ Important</button></div><div class="rw"><button type="button" class="b2" id="qm">More options</button><button class="b1">Add task</button></div></form>`;
+  document.body.append(o);
+  const cl = () => o.remove(), paint = () => { $$('[data-d]', o).forEach(b => b.classList.toggle('on', +b.dataset.d === off)); $('[data-p]', o).classList.toggle('on', imp); };
+  paint(); setTimeout(() => $('#qk', o).focus(), 60);
+  o.onclick = e => { if (e.target === o) cl(); const d = e.target.closest('[data-d]'); if (d) { off = +d.dataset.d; paint(); } if (e.target.closest('[data-p]')) { imp = !imp; paint(); } };
+  const due = () => addD(today(), off);
+  $('#qm', o).onclick = () => { const v = { ...pre, title: $('#qk', o).value.trim(), due_date: due(), priority: imp ? 3 : 2 }; cl(); taskForm(null, v); };
+  $('form', o).onsubmit = e => { e.preventDefault(); const title = $('#qk', o).value.trim(); if (!title) return; cl(); mk('tasks', { title, goal_id: pre.goal_id || null, due_date: due(), original_date: due(), priority: imp ? 3 : 2, status: 'open', carried_count: 0, is_eod: !!pre.is_eod }); buzz(8); toast('Task added'); render(true); };
+}
+function alerts() {
+  const t0 = today(), a = [], co = live('tasks').filter(t => t.status === 'open' && t.carried_count > 0 && t.due_date === t0).length;
+  if (co) a.push([`${co} task${co > 1 ? 's' : ''} carried over from earlier`, '#list/daily']);
+  const od = live('goals').filter(g => g.status === 'active' && g.end_date && g.end_date < t0 && prog(g) < 100);
+  if (od.length) a.push([`${od.length} goal${od.length > 1 ? 's' : ''} past the deadline`, od.length === 1 ? '#goal/' + od[0].id : '#list/weekly']);
+  const rm = live('tasks').filter(t => t.status === 'open' && t.remind_at && new Date(t.remind_at) <= Date.now()).length;
+  if (rm) a.push([`${rm} reminder${rm > 1 ? 's' : ''} due`, '#list/daily']);
+  if (new Date().getHours() >= 17) { const r = get('reviews', hid('daily' + t0)); if (!r || r.deleted_at) a.push(['Write today’s review', '#review/daily/' + t0]); }
+  return a;
+}
+function chrome() {
+  $('#hd').innerHTML = `<button class="cb" data-a="moon" aria-label="Dark mode">${ico('moon')}</button><div id="ttl">${LOGO}<span>Lifetrack</span><i id="st"></i></div><button class="cb" data-a="bell" aria-label="Notifications">${ico('bell')}<b id="bdg" hidden></b></button>`;
+  $('#tabs').innerHTML = [['home', 'home', 'Home'], ['calendar', 'cal', 'Calendar'], ['analytics', 'bars', 'Analytics'], ['journal', 'book', 'Journal'], ['more', 'gear', 'More']].map(([h, i, l]) => `<a href="#${h}" data-t="${h}">${ico(i)}<span>${l}</span></a>`).join('');
+}
+function updateBell() { const n = alerts().length, b = $('#bdg'); if (b) { b.hidden = !n; b.textContent = n; } }
 const qform = (ph, attrs = '') => `<form class="qf" data-qf="task" ${attrs}><input id="qt" placeholder="${ph}" autocomplete="off" enterkeyhint="done"><button class="b1">Add</button></form>`;
 function vHome() {
-  const t0 = today(), ts = dayTasks(t0), dn = ts.filter(t => t.status === 'done').length, left = ts.length - dn, p = pct(dn, ts.length), h = new Date().getHours();
-  const open = ts.filter(t => t.status === 'open').sort((a, b) => (b.carried_count > 0) - (a.carried_count > 0) || byPri(a, b)), fin = ts.filter(t => t.status === 'done');
-  const show = [...open, ...fin].slice(0, 8);
-  const streak = Math.max(0, ...live('goals').filter(g => g.track && g.status === 'active' && g.track_mode !== 'weekly').map(g => stats(g).cur));
-  const tiles = LQ.map(([l, n]) => { const gs = live('goals').filter(g => g.level === l && g.status === 'active'), pr = gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0; return `<a class="tile" href="#list/${l}" style="--c:${LC[l]}"><span class="bd">${LI[l]}</span><span class="tx"><b>${n}</b><span class="m">${gs.length ? gs.length + (gs.length > 1 ? ' goals' : ' goal') : 'Add a goal'}</span></span><span class="tp">${gs.length ? pr + '%' : '＋'}</span><i class="tb"><i style="width:${pr}%"></i></i></a>`; }).join('');
-  return `<div class="hero"><div><div class="m">${new Date().toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h1>${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1><div class="m">${!ts.length ? 'Your day is clear — add your first task.' : left ? `${left} left today` : 'All done — great work 🎉'}</div></div>${ring(p, 92)}</div>
-<div class="chips">${streak ? `<a class="chip" href="#consistency" style="color:var(--wn)">🔥 ${streak}</a>` : ''}<a class="chip" href="#focus">Focus</a><a class="chip" href="#calendar">Calendar</a><button class="chip" data-a="add" data-id="weekly">＋ Goal</button></div>
-${show.length ? `<div class="rows">${show.map(tRow).join('')}</div>` : ''}${ts.length > 8 ? `<a href="#list/daily" class="m">See all ${ts.length} ›</a>` : ''}
-${qform('＋ Add a task for today…')}<p class="m" style="margin-top:-4px">Tip: end with ! for high priority, or “tomorrow” to plan ahead.</p>
-<h2>Goals</h2><div class="tiles">${tiles}</div>`;
+  const t0 = today(), ts = dayTasks(t0), dn = ts.filter(t => t.status === 'done').length, left = ts.length - dn, h = new Date().getHours();
+  let set = live('goals').filter(g => !g.parent_id && g.status === 'active' && g.level !== 'daily'); const ann = set.filter(g => g.level === 'annual'); if (ann.length) set = ann;
+  const op = set.length ? Math.round(set.reduce((a, g) => a + prog(g), 0) / set.length) : 0, y = new Date().getFullYear(), exp = (Date.now() - new Date(y, 0, 1)) / (new Date(y + 1, 0, 1) - new Date(y, 0, 1)) * 100;
+  const msg = !set.length ? 'Add your first goal to start tracking.' : op >= exp - 10 ? `You’re on track for your goals this ${ann.length ? 'year' : 'period'}!` : 'A bit behind the pace — small steps catch you up.';
+  const sub = !ts.length ? 'Keep going. You’re making great progress.' : left ? `${left} task${left > 1 ? 's' : ''} left today. You’ve got this.` : 'All done today — great work!';
+  const rows = [['daily', 'Daily Goals & Tasks', 'check', ts.length, dn, pct(dn, ts.length)], ...[['weekly', 'Weekly Goals', 'cal'], ['monthly', 'Monthly Goals', 'cal2'], ['quarterly', 'Quarterly Goals', 'cal3'], ['annual', 'Annual Goals', 'trophy']].map(([l, n, i]) => {
+    const gs = live('goals').filter(g => g.level === l && g.status !== 'archived'); return [l, n, i, gs.length, gs.filter(g => g.status === 'done' || prog(g) >= 100).length, gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0];
+  })].map(([l, n, i, t, d, pr]) => `<a class="lv" href="#list/${l}" style="--c:${LC[l]}"><span class="li">${ico(i)}</span><span class="mid"><b>${n}</b><span class="m">${d} / ${t} completed</span></span><span class="rt2"><b>${pr}%</b>${bar(pr)}</span>${ico('chev', 'cv')}</a>`).join('');
+  const eod = get('reviews', hid('daily' + t0)), qa = (c, ic, l, at) => `<${at.startsWith('href') ? 'a' : 'button'} class="qa" ${at}><span class="qi" style="--c:${c}">${ico(ic)}</span>${l}</${at.startsWith('href') ? 'a' : 'button'}>`;
+  return `<div class="gr"><div><h1>${h < 12 ? 'Good Morning!' : h < 18 ? 'Good Afternoon!' : 'Good Evening!'} 👋</h1><p>${sub}</p></div><a class="dp" href="#calendar">${ico('cal')}${new Date().toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</a></div>
+<div class="pg">${MTN}<div class="pgt"><div class="pl">Overall Progress</div><div class="pn">${op}%</div><div class="pb"><i style="width:${op}%"></i></div><div class="pm">${msg}</div></div><a class="go" href="#list/${ann.length || !set.length ? 'annual' : 'weekly'}" aria-label="Open goals">${ico('chev')}</a></div>
+<div class="lvs">${rows}</div>
+<div class="qh"><h2>Quick Actions</h2><a href="#more">View All ${ico('arrow')}</a></div>
+<div class="qg">${qa('#2f80ff', 'plus', 'Add Goal', 'data-a="add" data-id="weekly"')}${qa('#22b866', 'check', 'Add Task', 'data-a="add" data-id="daily"')}${qa('#8b5cf6', 'cal', 'View Calendar', 'href="#calendar"')}${qa('#f59e0b', 'bars', 'View Analytics', 'href="#analytics"')}</div>
+<div class="eod"><span class="stv">${ico('star')}</span><div class="eo"><b>End-of-Day Review</b><span>${eod && !eod.deleted_at ? 'Written today ✓' : 'Take a moment to reflect on your day'}</span></div><a class="rvb" href="#review/daily/${t0}">Review ${ico('arrow')}</a></div>`;
 }
 function vList(l, d) {
   if (!LV.includes(l)) return vHome();
@@ -325,7 +375,7 @@ function vList(l, d) {
     const cn = live('tasks').filter(t => t.status === 'cancelled' && t.due_date === d);
     const sec = (h, a) => a.length ? `<h2>${h}</h2><div class="rows">${a.map(tRow).join('')}</div>` : '';
     return `<div class="ctr"><button class="ic" data-a="day" data-id="${addD(d, -1)}">‹</button><b>${d === today() ? 'Today' : d}</b><button class="ic" data-a="day" data-id="${addD(d, 1)}">›</button></div>
-<div class="card"><div class="ch"><span>${dn} of ${ts.length} done</span><span class="pc">${pct(dn, ts.length)}%</span></div>${bar(pct(dn, ts.length), 'ok')}</div>
+<div class="chips"><a class="chip" href="#focus">Focus mode</a></div><div class="card"><div class="ch"><span>${dn} of ${ts.length} done</span><span class="pc">${pct(dn, ts.length)}%</span></div>${bar(pct(dn, ts.length), 'ok')}</div>
 ${qform('＋ Add a task…', `data-d="${d}"`)}<button class="b2" data-a="addeod" data-id="${d}">＋ End-of-Day item</button>
 ${sec('Carried over', co)}${sec('Tasks', main)}${sec('End-of-Day Review', eod)}${sec('Cancelled', cn)}${!ts.length ? '<p class="m">Nothing planned. Add your first task for this day.</p>' : ''}${d !== today() ? `<a href="#list/daily">Back to today</a>` : ''}`;
   }
@@ -455,7 +505,7 @@ function vSearch() {
   return `<a class="bk" href="#home">‹ Home</a><h1>Search</h1><input id="q" placeholder="Search goals and tasks" autofocus><div id="qr"></div>`;
 }
 function vMore() {
-  const L = [['#calendar', '📅', 'Calendar', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#reviews', '🧭', 'Daily / Monthly / Annual reviews', '#30d158'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
+  const L = [['#consistency', '🔥', 'Streaks & consistency', '#ff9f0a'], ['#search', '🔎', 'Search goals & tasks', '#0a84ff'], ['#calendar', '📅', 'Calendar', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#reviews', '🧭', 'Daily / Monthly / Annual reviews', '#30d158'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
   return `<h1>More</h1><div class="rows">${L.map(([h, ic, l, c]) => `<a class="row" href="${h}" style="color:var(--tx);--c:${c}"><span class="bd">${ic}</span><div class="gt"><b>${l}</b></div>›</a>`).join('')}</div>
 <div class="rw"><button class="b2" data-a="notif">Enable reminders</button>${sb ? (S.uid && S.uid !== 'local' ? '<button class="b2" data-a="signout">Sign out</button>' : '<button class="b2" data-a="signin">Sign in</button>') : ''}</div>
 <p class="m">Reminders fire while the app is open. ${sb ? '' : 'Supabase is not configured: data stays on this device only.'}</p><p class="m">Install: Safari → Share → Add to Home Screen.</p>`;
@@ -481,7 +531,7 @@ function render(keep) {
   const [v, a, b] = (location.hash.slice(1) || 'home').split('/'), y = window.scrollY;
   document.body.classList.toggle('fx', v === 'focus');
   $('#app').innerHTML = (V[v] || vHome)(a, b);
-  $$('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === v || (x.dataset.t === 'more' && ['calendar', 'reviews', 'review', 'trash', 'backup'].includes(v)) || (x.dataset.t === 'home' && ['list', 'goal', 'focus', 'search'].includes(v))));
+  const tab = { home: 'home', list: 'home', goal: 'home', focus: 'home', calendar: 'calendar', analytics: 'analytics', journal: 'journal' }[v] || 'more'; $$('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === tab)); updateBell();
   if (v === 'backup') $('#imp').onchange = importFile;
   if (v === 'search') $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $('#qr').innerHTML = q.length < 2 ? '' : `<div class="rows">${live('goals').filter(g => (g.title + ' ' + (g.description || '')).toLowerCase().includes(q)).map(gRow).join('')}${live('tasks').filter(t => (t.title + ' ' + (t.notes || '')).toLowerCase().includes(q)).map(tRow).join('')}</div>`; };
   if (keep !== true) { const ap = $('#app'); ap.classList.remove('enter'); void ap.offsetWidth; ap.classList.add('enter'); }
@@ -502,7 +552,9 @@ const A = {
     const ts = dayTasks(today()); if (!was && ts.length && ts.every(x => x.status === 'done') && location.hash.replace('#', '').split('/')[0] !== 'goal') { burst(); toast('All done for today 🎉'); buzz([20, 40, 20]); }
   },
   tm: id => taskMenu(get('tasks', id)),
-  add: l => l === 'daily' ? taskForm(null) : quickGoal({ level: l }),
+  add: l => l === 'daily' ? quickTask() : quickGoal({ level: l }),
+  moon: () => { const r = document.documentElement, dk = r.dataset.theme === 'dark' || (!r.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches), n = dk ? 'light' : 'dark'; r.dataset.theme = n; localStorage.setItem('gt_theme', n); },
+  bell: () => { const a = alerts(); menu('Notifications', a.length ? a.map(([l, h]) => [l, () => { location.hash = h; }]) : [['You’re all caught up 🎉', () => { }]]); },
   addtask: d => taskForm(null, { due_date: d }), addeod: d => taskForm(null, { due_date: d, is_eod: true }),
   addgt: id => taskForm(null, { goal_id: id }),
   addkid: id => { const g = get('goals', id); LV.indexOf(g.level) >= 2 ? quickGoal({ parent_id: id, level: LV[LV.indexOf(g.level) - 1], category: g.category }) : taskForm(null, { goal_id: id }); },
@@ -553,6 +605,7 @@ setInterval(() => {
 
 // ───────── boot ─────────
 function start() { carry(); render(); sync(); }
+chrome();
 (async function boot() {
   const th = localStorage.getItem('gt_theme'); if (th) document.documentElement.dataset.theme = th;
   if (!C.SUPABASE_URL) { S.uid = S.uid || 'local'; save(); return start(); } // no cloud configured: local-only mode

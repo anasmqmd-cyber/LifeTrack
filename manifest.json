@@ -1,6 +1,6 @@
 {
-  "name": "Goal & Life Tracker",
-  "short_name": "Goals",
+  "name": "Lifetrack",
+  "short_name": "Lifetrack",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
