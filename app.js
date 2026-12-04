@@ -349,6 +349,7 @@ function quickTask(pre = {}) {
 function alerts() {
   const t0 = today(), a = [], co = live('tasks').filter(t => t.status === 'open' && t.carried_count > 0 && t.due_date === t0).length;
   if (co) a.push([`${co} task${co > 1 ? 's' : ''} carried over from earlier`, '#list/daily']);
+  const sk = stuck().length; if (sk) a.push([`${sk} task${sk > 1 ? 's keep' : ' keeps'} getting postponed`, '#home']);
   const ne = dayEvents(t0).length; if (ne) a.unshift([`${ne} event${ne > 1 ? 's' : ''} today`, '#list/daily']);
   const od = gl().filter(g => g.status === 'active' && g.end_date && g.end_date < t0 && prog(g) < 100);
   if (od.length) a.push([`${od.length} goal${od.length > 1 ? 's' : ''} past the deadline`, od.length === 1 ? '#goal/' + od[0].id : '#list/weekly']);
@@ -367,6 +368,35 @@ function chrome() {
   $('#tabs').innerHTML = [['home', 'home', 'Home'], ['calendar', 'cal', 'Calendar'], '+', ['analytics', 'bars', 'Analytics'], ['more', 'gear', 'More']].map(x => x === '+' ? `<button class="plus" data-a="plus" aria-label="Add">${ico('plus')}</button>` : `<a href="#${x[0]}" data-t="${x[0]}">${ico(x[1])}<span>${x[2]}</span></a>`).join('');
 }
 function updateBell() { const n = alerts().length, b = $('#bdg'); if (b) { b.hidden = !n; b.textContent = n; } }
+// ───────── stuck tasks (carried over 3+ times) ─────────
+const snz = () => { try { return JSON.parse(localStorage.getItem('gt_snz') || '{}'); } catch (_) { return {}; } };
+const stuck = () => live('tasks').filter(t => t.status === 'open' && !t.routine_id && (t.carried_count || 0) >= 3 && (snz()[t.id] || '') < today()).sort((a, b) => b.carried_count - a.carried_count);
+function stuckCard() {
+  const t = stuck()[0]; if (!t) return '';
+  return `<div class="stk"><b>“${esc(t.title)}” keeps slipping</b><span class="m">Carried over ${t.carried_count} times. Make it easier to start:</span><div class="chips"><button class="chip" data-a="skb" data-id="${t.id}">✂️ Break it down</button><button class="chip" data-a="skd" data-id="${t.id}">📅 Pick a day</button><button class="chip" data-a="skx" data-id="${t.id}">🗑️ Drop it</button><button class="chip" data-a="sks" data-id="${t.id}">Keep</button></div></div>`;
+}
+// ───────── weekly summary ─────────
+function weekInfo(m) {
+  const e = addD(m, 6), pm = addD(m, -7), pe = addD(m, -1);
+  const P = (a, b) => live('tasks').filter(t => t.status !== 'cancelled' && t.original_date >= a && t.original_date <= b), cur = P(m, e), prev = P(pm, pe);
+  const r = x => pct(x.filter(t => t.status === 'done').length, x.length), cats = {};
+  cur.forEach(t => { const g = t.goal_id && get('goals', t.goal_id), c = (g && g.category) || 'Unlinked'; cats[c] = cats[c] || [0, 0]; cats[c][1]++; if (t.status === 'done') cats[c][0]++; });
+  const cl = Object.entries(cats).map(([c, v]) => ({ c, d: v[0], n: v[1], p: pct(v[0], v[1]) })).sort((a, b) => b.p - a.p);
+  const hs = live('goals').filter(g => g.track && g.status !== 'archived').map(g => ({ g, s: stats(g) })).sort((a, b) => b.s.cur - a.s.cur);
+  return { n: cur.length, d: cur.filter(t => t.status === 'done').length, p: r(cur), delta: prev.length ? r(cur) - r(prev) : null, cl, top: hs[0] && hs[0].s.cur ? hs[0] : null, slip: cur.filter(t => t.carried_count > 0).sort((a, b) => b.carried_count - a.carried_count).slice(0, 3), evs: live('events').filter(x => x.event_date > e && x.event_date <= addD(e, 7)).sort((a, b) => a.event_date.localeCompare(b.event_date)).slice(0, 5) };
+}
+// ───────── push notifications ─────────
+const b64u = k => { const p = '='.repeat((4 - k.length % 4) % 4), r = atob((k + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+async function pushSave(v) {
+  try {
+    if (v.on && (await Notification.requestPermission()) !== 'granted') return toast('Allowed? Turn it on in iOS Settings → Notifications → Lifetrack');
+    const reg = await navigator.serviceWorker.ready, old = await reg.pushManager.getSubscription();
+    if (!v.on) { if (old) { await sb.from('push_subs').delete().eq('endpoint', old.endpoint); await old.unsubscribe(); } localStorage.setItem('gt_push', JSON.stringify(v)); return toast('Notifications off'); }
+    const sub = old || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(C.VAPID_PUBLIC_KEY) }), j = sub.toJSON();
+    const { error } = await sb.from('push_subs').upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, remind: !!v.remind, morning: v.morning || null, evening: v.evening || null, enabled: true, updated_at: new Date().toISOString() }, { onConflict: 'endpoint' });
+    if (error) throw error; localStorage.setItem('gt_push', JSON.stringify(v)); toast('Notifications on ✓');
+  } catch (e) { console.warn(e); toast('Could not enable: ' + (e.message || e)); }
+}
 // ───────── events (calendar reminders) ─────────
 const evStart = e => new Date(`${e.event_date}T${e.event_time || '09:00'}:00`);
 const evRemind = e => e.remind_min == null ? null : new Date(evStart(e) - e.remind_min * 60000);
@@ -455,11 +485,12 @@ function vHome() {
   const rows = [['daily', 'Daily Goals & Tasks', 'check', ts.length, dn, pct(dn, ts.length)], ...[['weekly', 'Weekly Goals', 'cal'], ['monthly', 'Monthly Goals', 'cal2'], ['quarterly', 'Quarterly Goals', 'cal3'], ['annual', 'Annual Goals', 'trophy']].map(([l, n, i]) => {
     const gs = gl().filter(g => g.level === l && g.status !== 'archived'); return [l, n, i, gs.length, gs.filter(g => g.status === 'done' || prog(g) >= 100).length, gs.length ? Math.round(gs.reduce((a, g) => a + prog(g), 0) / gs.length) : 0];
   })].map(([l, n, i, t, d, pr]) => `<a class="lv" href="#list/${l}" style="--c:${LC[l]}"><span class="li">${ico(i)}</span><span class="mid"><b>${n}</b><span class="m">${d} / ${t} completed</span></span><span class="rt2"><b>${pr}%</b>${bar(pr)}</span>${ico('chev', 'cv')}</a>`).join('');
+  const dw = new Date().getDay(), wm = dw === 0 ? wk(t0) : dw === 1 ? wk(addD(t0, -1)) : null, wr = wm && get('reviews', hid('weekly' + wm)), wcard = wm && !(wr && !wr.deleted_at) ? `<a class="wkc" href="#review/weekly/${wm}"><span>📊</span><div><b>Your week in review</b><span class="m">See how the week went and plan the next one</span></div>${ico('chev', 'cv')}</a>` : '';
   const eod = get('reviews', hid('daily' + t0)), evs = dayEvents(t0), top = ts.filter(t => t.status === 'open').sort((a, b) => (b.carried_count > 0) - (a.carried_count > 0) || byPri(a, b)).slice(0, 3);
   const today3 = `<div class="qh"><h2>Today</h2><a href="#list/daily">See all ${ico('arrow')}</a></div>${evs.length || top.length ? `<div class="rows">${evs.map(e => eRow(e)).join('')}${top.map(tRow).join('')}</div>` : `<div class="empty"><div>${ts.length ? '🎉' : '🌤️'}</div><b>${ts.length ? 'All done for today' : 'Nothing planned yet'}</b><span>${ts.length ? 'Enjoy the rest of your day' : 'Tap ＋ to add a task, goal, event or routine'}</span></div>`}${left > top.length ? `<a class="m" href="#list/daily">+${left - top.length} more</a>` : ''}`;
   return `<div class="gr"><div><h1>${h < 12 ? 'Good Morning!' : h < 18 ? 'Good Afternoon!' : 'Good Evening!'} 👋</h1><p>${sub}</p></div><a class="dp" href="#calendar">${ico('cal')}${new Date().toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</a></div>
 <div class="pg">${MTN}<div class="pgt"><div class="pl">Overall Progress</div><div class="pn">${op}%</div><div class="pb"><i style="width:${op}%"></i></div><div class="pm">${msg}</div></div><a class="go" href="#list/${ann.length || !set.length ? 'annual' : 'weekly'}" aria-label="Open goals">${ico('chev')}</a></div>
-${today3}
+${wcard}${stuckCard()}${today3}
 <div class="lvs" style="margin-top:14px">${rows}</div>
 <div class="eod"><span class="stv">${ico('star')}</span><div class="eo"><b>Reflect on your day</b><span>${eod && !eod.deleted_at ? 'Written today ✓' : 'Take a moment to look back and plan tomorrow'}</span></div><a class="rvb" href="#reflect/${t0}">Reflect ${ico('arrow')}</a></div>`;
 }
@@ -569,25 +600,34 @@ function vFocus() {
 }
 function dStats(a, b) { const T = live('tasks').filter(t => t.status !== 'cancelled' && t.original_date >= a && t.original_date <= b); return { n: T.length, d: T.filter(t => t.status === 'done').length, T }; }
 const REV = {
+  weekly: [['wins', 'What went well this week?'], ['change', 'What will I change?'], ['focus', 'Focus for next week']],
   daily: [['done', 'What did I accomplish?'], ['notdone', 'What did I not accomplish?'], ['learned', 'What did I learn?'], ['improve', 'What will I improve tomorrow?']],
   monthly: [['delay', 'Why were goals delayed?'], ['changes', 'Adjustments needed for next month']],
   annual: [['wins', 'Key achievements'], ['plan', 'Plan vs results'], ['lessons', 'Most important lessons'], ['next', 'Goals for next year']]
 };
 function vRevs() {
   const t0 = today();
-  return `<a class="bk" href="#more">‹ More</a><h1>Reviews</h1><div class="rows">${[['daily', t0, 'Daily Review'], ['monthly', t0.slice(0, 7), 'Monthly Review'], ['annual', t0.slice(0, 4), 'Annual Review']].map(([p, k, l]) => `<a class="row" href="#review/${p}/${k}" style="color:var(--tx)"><div class="gt"><b>${l}</b><span class="m">${k}${get('reviews', hid(p + k)) && !get('reviews', hid(p + k)).deleted_at ? ' · written' : ''}</span></div>›</a>`).join('')}</div>
+  return `<a class="bk" href="#more">‹ More</a><h1>Reviews</h1><div class="rows">${[['daily', t0, 'Daily Review'], ['weekly', wk(t0), 'Weekly Review'], ['monthly', t0.slice(0, 7), 'Monthly Review'], ['annual', t0.slice(0, 4), 'Annual Review']].map(([p, k, l]) => `<a class="row" href="#review/${p}/${k}" style="color:var(--tx)"><div class="gt"><b>${l}</b><span class="m">${k}${get('reviews', hid(p + k)) && !get('reviews', hid(p + k)).deleted_at ? ' · written' : ''}</span></div>›</a>`).join('')}</div>
 <h2>Previous</h2><div class="rows">${live('reviews').sort((a, b) => b.period_key.localeCompare(a.period_key)).map(r => `<a class="row" href="#review/${r.period}/${r.period_key}" style="color:var(--tx)"><div class="gt"><b>${r.period} · ${r.period_key}</b></div>›</a>`).join('')}</div>`;
+}
+function weekCard(k) {
+  const w = weekInfo(k);
+  return `<div class="card"><div class="m">Week of ${k}</div><div class="kp"><div><b>${w.p}%</b><span>Completion</span></div><div><b>${w.d}/${w.n}</b><span>Tasks done</span></div><div><b>${w.delta == null ? '–' : (w.delta > 0 ? '+' : '') + w.delta + '%'}</b><span>vs last week</span></div></div>
+${w.top ? `<p>🔥 Best streak: <b>${esc(w.top.g.title)}</b> — ${w.top.s.cur} ${w.top.g.track_mode === 'weekly' ? 'weeks' : 'days'}</p>` : ''}
+${w.cl.length > 1 ? `<p>💪 Strongest: <b>${esc(w.cl[0].c)}</b> (${w.cl[0].p}%) · Needs attention: <b>${esc(w.cl[w.cl.length - 1].c)}</b> (${w.cl[w.cl.length - 1].p}%)</p>` : ''}
+${w.slip.length ? `<p>🔁 Kept slipping: ${w.slip.map(t => `${esc(t.title)} (×${t.carried_count})`).join(', ')}</p>` : ''}
+${w.evs.length ? `<p class="m">Next week: ${w.evs.map(e => `${e.event_date.slice(5)} ${esc(e.title)}`).join(' · ')}</p>` : ''}</div>`;
 }
 function vRev(p, k) {
   if (p === 'daily') return vReflect(k); if (!REV[p]) return vRevs();
   const e = get('reviews', hid(p + k)), a = e && !e.deleted_at ? e.answers : {}, t0 = today();
-  let from, to; if (p === 'daily') from = to = k; else if (p === 'monthly') { from = k + '-01'; to = k + '-31'; } else { from = k + '-01-01'; to = k + '-12-31'; }
+  let from, to; if (p === 'daily') from = to = k; else if (p === 'weekly') { from = k; to = addD(k, 6); } else if (p === 'monthly') { from = k + '-01'; to = k + '-31'; } else { from = k + '-01-01'; to = k + '-12-31'; }
   const s = dStats(from, to), gdone = gl().filter(g => g.end_date && g.end_date >= from && g.end_date <= to), late = gdone.filter(g => g.end_date < t0 && prog(g) < 100 && g.status !== 'done');
   const doneT = live('tasks').filter(t => t.completed_date >= from && t.completed_date <= to);
   return `<a class="bk" href="#reviews">‹ Reviews</a><h1>${p[0].toUpperCase() + p.slice(1)} review</h1><div class="m">${k}</div>
 <div class="card"><div class="kp"><div><b>${pct(s.d, s.n)}%</b><span>Completion</span></div><div><b>${s.d}/${s.n}</b><span>Tasks done</span></div><div><b>${gdone.filter(g => g.status === 'done' || prog(g) >= 100).length}</b><span>Goals completed</span></div></div>
 ${p !== 'daily' ? `<div class="m">Overdue goals: ${late.map(g => esc(g.title)).join(', ') || 'none'}</div>` : doneT.length ? `<div class="m">Done: ${doneT.map(t => esc(t.title)).join(' · ')}</div>` : ''}</div>
-<div class="card" id="rf" data-p="${p}" data-k="${k}">${REV[p].map(([x, l]) => `<label class="m" style="display:block;margin-top:10px">${l}<textarea data-k="${x}" rows="3">${esc(a[x] || '')}</textarea></label>`).join('')}<div class="rw"><button class="b1" data-a="rsave">Save review</button></div></div>`;
+${p === 'weekly' ? weekCard(k) : ''}<div class="card" id="rf" data-p="${p}" data-k="${k}">${REV[p].map(([x, l]) => `<label class="m" style="display:block;margin-top:10px">${l}<textarea data-k="${x}" rows="3">${esc(a[x] || '')}</textarea></label>`).join('')}<div class="rw"><button class="b1" data-a="rsave">Save review</button></div></div>`;
 }
 function vTrash() {
   const rows = [...all('goals').filter(g => g.deleted_at).map(g => ['goals', g, 'Goal']), ...all('tasks').filter(t => t.deleted_at).map(t => ['tasks', t, 'Task'])].sort((a, b) => b[1].deleted_at.localeCompare(a[1].deleted_at));
@@ -601,10 +641,10 @@ function vSearch() {
   return `<a class="bk" href="#home">‹ Home</a><h1>Search</h1><input id="q" placeholder="Search goals and tasks" autofocus><div id="qr"></div>`;
 }
 function vMore() {
-  const L = [['#routines', '🔁', 'Routines & habits', '#22b866'], ['#consistency', '🔥', 'Streaks & consistency', '#ff9f0a'], ['#journal', '📓', 'Journal', '#8b5cf6'], ['#reviews', '🧭', 'Monthly & annual reviews', '#30d158'], ['#search', '🔎', 'Search goals & tasks', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
+  const L = [['#routines', '🔁', 'Routines & habits', '#22b866'], ['#consistency', '🔥', 'Streaks & consistency', '#ff9f0a'], ['#journal', '📓', 'Journal', '#8b5cf6'], ['#reviews', '🧭', 'Weekly, monthly & annual reviews', '#30d158'], ['#search', '🔎', 'Search goals & tasks', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
   return `<h1>More</h1><div class="rows">${L.map(([h, ic, l, c]) => `<a class="row" href="${h}" style="color:var(--tx);--c:${c}"><span class="bd">${ic}</span><div class="gt"><b>${l}</b></div>›</a>`).join('')}</div>
-<div class="rw"><button class="b2" data-a="notif">Enable reminders</button>${sb ? (S.uid && S.uid !== 'local' ? '<button class="b2" data-a="signout">Sign out</button>' : '<button class="b2" data-a="signin">Sign in</button>') : ''}</div>
-<p class="m">In-app reminders fire while the app is open. For events, use “Add to iPhone Calendar” to be reminded even when it is closed. ${sb ? '' : 'Supabase is not configured: data stays on this device only.'}</p><p class="m">Install: Safari → Share → Add to Home Screen.</p>`;
+<div class="rw"><button class="b2" data-a="push">🔔 Notifications</button>${sb ? (S.uid && S.uid !== 'local' ? '<button class="b2" data-a="signout">Sign out</button>' : '<button class="b2" data-a="signin">Sign in</button>') : ''}</div>
+<p class="m">Notifications reach you even when the app is closed (after installing it to the Home Screen). ${sb ? '' : 'Supabase is not configured: data stays on this device only.'}</p><p class="m">Install: Safari → Share → Add to Home Screen.</p>`;
 }
 function showAuth(msg = '') {
   $('#app').innerHTML = `<form class="auth card" id="af"><h1>Sign in</h1><p class="m">Your goals sync across iPhone and iPad.</p><label class="m">Email<input type="email" id="em" required autocomplete="email"></label><label class="m">Password<input type="password" id="pw" required minlength="6" autocomplete="current-password"></label><div class="rw"><button class="b1" data-m="in">Sign in</button><button type="button" class="b2" data-m="up">Create account</button></div><div class="err">${esc(msg)}</div></form>`;
@@ -649,6 +689,17 @@ const A = {
   },
   tm: id => taskMenu(get('tasks', id)),
   plus: () => menu('Add', [['✅  Task', () => quickTask()], ['🎯  Goal', () => quickGoal({})], ['📌  Event with reminder', () => eventForm(null, { event_date: today() })], ['🔁  Routine (repeats by itself)', () => routineForm()], ['🌙  Reflect on today', () => { location.hash = '#reflect/' + today(); }]]),
+  push: () => {
+    if (!sb || !S.uid || S.uid === 'local') return toast('Sign in first');
+    if (!C.VAPID_PUBLIC_KEY) return toast('Add VAPID_PUBLIC_KEY to config.js first');
+    if (!('PushManager' in window) || !('serviceWorker' in navigator)) return toast('Install the app: Safari → Share → Add to Home Screen, then open it from there');
+    const c = JSON.parse(localStorage.getItem('gt_push') || '{"on":false,"remind":true,"morning":"07:30","evening":"21:00"}');
+    sheet('Notifications', [{ k: 'on', l: 'Notifications on', t: 'chk' }, { k: 'remind', l: 'Reminders for events & tasks', t: 'chk' }, { k: 'morning', l: 'Morning plan at (empty = off)', t: 'time' }, { k: 'evening', l: 'Evening reflection at (empty = off)', t: 'time' }], c, pushSave, 'Sunday evening you also get your weekly review.');
+  },
+  skb: id => { const t = get('tasks', id); sheet('Break it down', [{ k: 'lines', l: 'Smaller first steps — one per line', t: 'area', rows: 5 }], {}, v => { const L = v.lines.split('\n').map(x => x.trim()).filter(Boolean); if (!L.length) return; const d = today(); L.forEach(x => mk('tasks', { title: x, goal_id: t.goal_id || null, due_date: d, original_date: d, priority: t.priority || 2, status: 'open', carried_count: 0, is_eod: false })); t.status = 'cancelled'; put('tasks', t); mk('task_events', { task_id: t.id, kind: 'cancelled', day: d }); toast('Split into ' + L.length + ' steps'); render(true); }, `Replaces “${t.title}” with steps small enough to start today.`); },
+  skd: id => { const t = get('tasks', id); sheet('Pick a day', [{ k: 'd', l: 'Do it on', t: 'date', r: 1 }], { d: addD(today(), 2) }, v => { mk('task_events', { task_id: t.id, kind: 'postponed', from_date: t.due_date, to_date: v.d, day: today() }); t.due_date = v.d; t.carried_count = 0; put('tasks', t); render(true); }); },
+  skx: id => { const t = get('tasks', id); t.status = 'cancelled'; put('tasks', t); mk('task_events', { task_id: t.id, kind: 'cancelled', day: today() }); render(true); },
+  sks: id => { const z = snz(); z[id] = addD(today(), 2); localStorage.setItem('gt_snz', JSON.stringify(z)); render(true); },
   addev: d => eventForm(null, { event_date: d }), em: id => eventMenu(get('events', id)),
   rt: id => routineForm(get('routines', id)), addrt: () => routineForm(),
   gm: id => { const g = get('goals', id); menu(g.title, [['Edit', () => A.ge(id)], ['Split into parts', () => A.gs(id)], ['Add a sub-goal', () => A.addkid(id)], [g.status === 'done' ? 'Reopen' : 'Mark done', () => A.gd(id)], [g.status === 'paused' ? 'Resume' : 'Pause', () => A.gpz(id)], [g.status === 'archived' ? 'Unarchive' : 'Archive', () => A.gar(id)], ['Move to Trash', () => { delGoal(id); location.hash = '#list/' + g.level; }, 'd']]); },

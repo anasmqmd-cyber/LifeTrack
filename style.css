@@ -161,3 +161,10 @@ html[data-theme=light]{background:linear-gradient(180deg,#e4e9ff 0,var(--bg) 360
 .gh .ic{margin-left:auto;font-size:26px}
 
 .swb{opacity:0}.sw.on .swb{opacity:1}
+
+.stk{background:color-mix(in srgb,#f59e0b 16%,var(--card));border-radius:20px;padding:14px 16px;margin:12px 0;border:1px solid color-mix(in srgb,#f59e0b 35%,transparent)}.stk b{display:block;font-size:16px}.stk .chips{margin:10px 0 0}
+.wkc{display:flex;align-items:center;gap:12px;background:linear-gradient(135deg,#8b5cf6,#5b6cff);color:#fff;border-radius:20px;padding:14px 16px;margin:12px 0}.wkc>span{font-size:28px}.wkc div{flex:1}.wkc b{display:block}.wkc .m{color:rgba(255,255,255,.85)}.wkc .cv{color:#fff}
+/* header must not let scrolled content show through */
+#hd{background:color-mix(in srgb,#e4e9ff 92%,transparent)!important;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+:root[data-theme=dark] #hd{background:color-mix(in srgb,#171c3d 92%,transparent)!important}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #hd{background:color-mix(in srgb,#171c3d 92%,transparent)!important}}
