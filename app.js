@@ -230,7 +230,7 @@ function val(f, el) {
 }
 function sheet(title, fields, init, cb, note) {
   const o = document.createElement('div'); o.className = 'ov';
-  o.innerHTML = `<form class="sh"><h3>${esc(title)}</h3>${note ? `<p class="m">${esc(note)}</p>` : ''}${fields.map(f => fld(f, init[f.k])).join('')}<div class="rw"><button type="button" class="b2">Cancel</button><button class="b1">Save</button></div></form>`;
+  o.innerHTML = `<form class="sh"><h3>${esc(title)}</h3>${note ? `<p class="m">${esc(note)}</p>` : ''}${fields.filter(f => !f.adv).map(f => fld(f, init[f.k])).join('')}${fields.some(f => f.adv) ? `<details class="adv"><summary>Advanced</summary>${fields.filter(f => f.adv).map(f => fld(f, init[f.k])).join('')}</details>` : ''}<div class="rw"><button type="button" class="b2">Cancel</button><button class="b1">Save</button></div></form>`;
   document.body.append(o); const cl = () => o.remove();
   $('.b2', o).onclick = cl; o.onclick = e => { if (e.target === o) cl(); };
   $('form', o).onsubmit = e => { e.preventDefault(); const v = {}; fields.forEach(f => v[f.k] = val(f, $('#f_' + f.k, o))); cl(); cb(v); };
@@ -261,15 +261,15 @@ function goalForm(g, pre = {}) {
   const parents = gl().filter(x => !ex.includes(x.id) && x.status !== 'archived').map(x => [x.id, `${x.title} (${x.level})`]);
   const init = g ? { ...g, rest_text: (g.rest_days || []).map(i => DN[i]).join(', ') } : { level: lvl, priority: 2, metric: 'complete', weight: 1, category: 'Personal', track_mode: 'daily', freq: 1, ...pre };
   sheet(g ? 'Edit goal' : 'New goal', [
-    { k: 'title', l: 'Goal', r: 1 }, { k: 'level', l: 'Time level', t: 'sel', o: LV.map(l => [l, LN[l]]) },
-    { k: 'parent_id', l: 'Part of (parent goal)', t: 'sel', o: [['', '— independent —'], ...parents] },
-    { k: 'category', l: 'Category', t: 'sel', o: CATS }, { k: 'priority', l: 'Priority', t: 'sel', n: 1, o: PRI },
-    { k: 'start_date', l: 'Start', t: 'date' }, { k: 'end_date', l: 'End / deadline', t: 'date' },
-    { k: 'metric', l: 'Measure progress by', t: 'sel', o: MET }, { k: 'target', l: 'Target (for numbers / pages / sessions)', t: 'num' },
-    { k: 'weight', l: 'Weight inside parent', t: 'num' }, { k: 'depends_on', l: 'Depends on', t: 'sel', o: [['', '— nothing —'], ...parents] },
-    { k: 'track', l: 'Track consistency (streaks page)', t: 'chk' }, { k: 'track_mode', l: 'Streak type', t: 'sel', o: [['daily', 'Every day'], ['weekly', 'Times per week']] },
-    { k: 'freq', l: 'Times per week (weekly type)', t: 'num' }, { k: 'rest_text', l: 'Planned rest days (e.g. fri, sat)', t: 'text' },
-    { k: 'remind_at', l: 'Reminder', t: 'dt' }, { k: 'description', l: 'Description / notes', t: 'area' }
+    { k: 'title', l: 'Goal', r: 1 }, { k: 'level', l: 'Period', t: 'sel', o: LV.map(l => [l, LN[l]]) },
+    { k: 'end_date', l: 'Finish by (optional)', t: 'date' }, { k: 'priority', l: 'Priority', t: 'sel', n: 1, o: PRI },
+    { k: 'parent_id', l: 'Part of (parent goal)', t: 'sel', o: [['', '— independent —'], ...parents], adv: 1 },
+    { k: 'category', l: 'Category', t: 'sel', o: CATS, adv: 1 }, { k: 'start_date', l: 'Start', t: 'date', adv: 1 },
+    { k: 'metric', l: 'Measure progress by', t: 'sel', o: MET, adv: 1 }, { k: 'target', l: 'Target (numbers / pages / sessions)', t: 'num', adv: 1 },
+    { k: 'weight', l: 'Weight inside parent', t: 'num', adv: 1 }, { k: 'depends_on', l: 'Depends on', t: 'sel', o: [['', '— nothing —'], ...parents], adv: 1 },
+    { k: 'track', l: 'Track consistency (streaks page)', t: 'chk', adv: 1 }, { k: 'track_mode', l: 'Streak type', t: 'sel', o: [['daily', 'Every day'], ['weekly', 'Times per week']], adv: 1 },
+    { k: 'freq', l: 'Times per week (weekly type)', t: 'num', adv: 1 }, { k: 'rest_text', l: 'Planned rest days (e.g. fri, sat)', t: 'text', adv: 1 },
+    { k: 'remind_at', l: 'Reminder', t: 'dt', adv: 1 }, { k: 'description', l: 'Description / notes', t: 'area', adv: 1 }
   ], init, v => {
     v.rest_days = (v.rest_text || '').toLowerCase().split(/[\s,]+/).map(x => DN.indexOf(x.slice(0, 3))).filter(i => i >= 0); delete v.rest_text;
     v.weight = v.weight || 1; v.freq = Math.max(1, Math.round(v.freq || 1));
@@ -335,14 +335,12 @@ function quickGoal(pre = {}) { // one field + a period; everything else is optio
   };
 }
 function quickTask(pre = {}) {
-  let off = pre.due_date && pre.due_date > today() ? 1 : 0, imp = false;
-  const o = document.createElement('div'); o.className = 'ov';
-  o.innerHTML = `<form class="sh"><h3>New task</h3><input id="qk" placeholder="What needs doing?" autocomplete="off" required><div class="chips"><button type="button" class="chip" data-d="0">Today</button><button type="button" class="chip" data-d="1">Tomorrow</button><button type="button" class="chip" data-p="1">⭐ Important</button></div><div class="rw"><button type="button" class="b2" id="qm">More options</button><button class="b1">Add task</button></div></form>`;
-  document.body.append(o);
-  const cl = () => o.remove(), paint = () => { $$('[data-d]', o).forEach(b => b.classList.toggle('on', +b.dataset.d === off)); $('[data-p]', o).classList.toggle('on', imp); };
-  paint(); setTimeout(() => $('#qk', o).focus(), 60);
-  o.onclick = e => { if (e.target === o) cl(); const d = e.target.closest('[data-d]'); if (d) { off = +d.dataset.d; paint(); } if (e.target.closest('[data-p]')) { imp = !imp; paint(); } };
-  const due = () => addD(today(), off);
+  let imp = false; const o = document.createElement('div'); o.className = 'ov';
+  o.innerHTML = `<form class="sh"><h3>New task</h3><input id="qk" placeholder="What needs doing?" autocomplete="off" required><div class="chips"><button type="button" class="chip" data-d="0">Today</button><button type="button" class="chip" data-d="1">Tomorrow</button><button type="button" class="chip" data-p="1">⭐ Important</button></div><label>On<input type="date" id="qdt"></label><div class="rw"><button type="button" class="b2" id="qm">More options</button><button class="b1">Add task</button></div></form>`;
+  document.body.append(o); $('#qdt', o).value = pre.due_date || today();
+  const cl = () => o.remove(), due = () => $('#qdt', o).value || today(), paint = () => { $$('[data-d]', o).forEach(b => b.classList.toggle('on', addD(today(), +b.dataset.d) === due())); $('[data-p]', o).classList.toggle('on', imp); };
+  paint(); setTimeout(() => $('#qk', o).focus(), 60); $('#qdt', o).onchange = paint;
+  o.onclick = e => { if (e.target === o) cl(); const d = e.target.closest('[data-d]'); if (d) { $('#qdt', o).value = addD(today(), +d.dataset.d); paint(); } if (e.target.closest('[data-p]')) { imp = !imp; paint(); } };
   $('#qm', o).onclick = () => { const v = { ...pre, title: $('#qk', o).value.trim(), due_date: due(), priority: imp ? 3 : 2 }; cl(); taskForm(null, v); };
   $('form', o).onsubmit = e => { e.preventDefault(); const title = $('#qk', o).value.trim(); if (!title) return; cl(); mk('tasks', { title, goal_id: pre.goal_id || null, due_date: due(), original_date: due(), priority: imp ? 3 : 2, status: 'open', carried_count: 0, is_eod: !!pre.is_eod }); buzz(8); toast('Task added'); render(true); };
 }
@@ -365,7 +363,7 @@ function themeColor() {
 }
 function chrome() {
   $('#hd').innerHTML = `<button class="cb" data-a="moon" aria-label="Dark mode">${ico('moon')}</button><div id="ttl">${LOGO}<span>Lifetrack</span><i id="st"></i></div><button class="cb" data-a="bell" aria-label="Notifications">${ico('bell')}<b id="bdg" hidden></b></button>`;
-  $('#tabs').innerHTML = [['home', 'home', 'Home'], ['calendar', 'cal', 'Calendar'], '+', ['analytics', 'bars', 'Analytics'], ['more', 'gear', 'More']].map(x => x === '+' ? `<button class="plus" data-a="plus" aria-label="Add">${ico('plus')}</button>` : `<a href="#${x[0]}" data-t="${x[0]}">${ico(x[1])}<span>${x[2]}</span></a>`).join('');
+  $('#tabs').innerHTML = [['home', 'home', 'Today'], ['goals', 'trophy', 'Goals'], ['calendar', 'cal', 'Calendar'], ['more', 'gear', 'More']].map(x => x === '+' ? `<button class="plus" data-a="plus" aria-label="Add">${ico('plus')}</button>` : `<a href="#${x[0]}" data-t="${x[0]}">${ico(x[1])}<span>${x[2]}</span></a>`).join('');
 }
 function updateBell() { const n = alerts().length, b = $('#bdg'); if (b) { b.hidden = !n; b.textContent = n; } }
 // ───────── stuck tasks (carried over 3+ times) ─────────
@@ -477,6 +475,27 @@ function vReflect(d) {
 }
 const qform = (ph, attrs = '') => `<form class="qf" data-qf="task" ${attrs}><input id="qt" placeholder="${ph}" autocomplete="off" enterkeyhint="done"><button class="b1">Add</button></form>`;
 function vHome() {
+  const t0 = today(), d = U.hd || t0, past = d < t0;
+  const ts = past ? live('tasks').filter(t => t.status !== 'cancelled' && (t.original_date === d || t.due_date === d || t.completed_date === d)) : dayTasks(d);
+  const dn = ts.filter(t => t.status === 'done').length, op = ts.filter(t => t.status === 'open').sort((a, b) => (b.carried_count > 0) - (a.carried_count > 0) || byPri(a, b)), evs = dayEvents(d);
+  const lab = d === t0 ? 'Today' : d === addD(t0, -1) ? 'Yesterday' : d === addD(t0, 1) ? 'Tomorrow' : pd(d).toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' });
+  const full = pd(d).toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long' }), first = op[0], rest = op.slice(1, 4);
+  let card;
+  if (first) {
+    const g = first.goal_id && get('goals', first.goal_id), par = g && g.parent_id && get('goals', g.parent_id), real = g && !g.habit;
+    const chip = real ? (par ? esc(par.title) + ' › ' : '') + esc(g.title) : '', sib = real ? live('tasks').filter(t => t.goal_id === g.id && t.status !== 'cancelled') : [], k = Math.min(sib.filter(t => t.status === 'done').length + 1, sib.length);
+    const segs = sib.length > 1 ? `<div class="sg">${sib.slice(0, 8).map((t, i) => `<i class="${i < k ? 'on' : ''}"></i>`).join('')}</div><div class="sm">Step ${k} of ${sib.length}</div>` : '';
+    card = `<div class="nw"><div class="nl">${first.carried_count > 0 ? 'CARRIED OVER · ' : ''}NEXT ACTION</div><div class="nt" data-a="tm" data-id="${first.id}">${esc(first.title)}</div>${chip ? `<span class="nc">${chip}</span>` : ''}${segs}<button class="nb" data-a="tg" data-id="${first.id}">Mark done</button></div>`;
+  } else card = `<div class="nw ok"><div class="nl">${ts.length ? 'ALL DONE' : 'NOTHING PLANNED'}</div><div class="nt">${ts.length ? 'Everything for this day is done.' : 'This day is clear.'}</div></div>`;
+  const dw = new Date().getDay(), wm = dw === 0 ? wk(t0) : dw === 1 ? wk(addD(t0, -1)) : null, wr = wm && get('reviews', hid('weekly' + wm)), wcard = wm && !(wr && !wr.deleted_at) ? `<a class="wkc" href="#review/weekly/${wm}"><span>📊</span><div><b>Your week in review</b><span class="m">See how the week went and plan the next one</span></div>${ico('chev', 'cv')}</a>` : '';
+  return `<div class="dn"><button class="ic" data-a="hd" data-id="${addD(d, -1)}" aria-label="Previous day">‹</button><div class="dc" data-a="hd" data-id="${t0}" title="Back to today"><span class="m">${full}</span><h1>${lab}</h1></div><button class="ic" data-a="hd" data-id="${addD(d, 1)}" aria-label="Next day">›</button></div>
+<div class="m dsub">${ts.length ? `${dn} of ${ts.length} done` : 'No tasks yet'}${d !== t0 ? ' · tap the title to return to today' : ''}</div>
+${d === t0 ? wcard + stuckCard() : ''}${card}
+${evs.length ? `<div class="th">EVENTS</div><div class="rows">${evs.map(e => eRow(e)).join('')}</div>` : ''}${rest.length ? `<div class="th">THEN</div><div class="rows">${rest.map(tRow).join('')}</div>` : ''}${op.length > 4 ? `<a class="m" href="#list/daily/${d}">+${op.length - 4} more · see all</a>` : ts.length > 1 ? `<a class="m" href="#list/daily/${d}">See the whole day ›</a>` : ''}
+${d <= t0 ? `<a class="rfl" href="#reflect/${d}">Reflect on this day ›</a>` : '<div style="height:70px"></div>'}
+<div class="hb"><button class="b1" data-a="add" data-id="weekly">＋ Add goal</button><button class="b2" data-a="addtk" data-id="${d}">＋ Add task</button></div>`;
+}
+function vGoals() {
   const t0 = today(), ts = dayTasks(t0), dn = ts.filter(t => t.status === 'done').length, left = ts.length - dn, h = new Date().getHours();
   let set = gl().filter(g => !g.parent_id && g.status === 'active' && g.level !== 'daily'); const ann = set.filter(g => g.level === 'annual'); if (ann.length) set = ann;
   const op = set.length ? Math.round(set.reduce((a, g) => a + prog(g), 0) / set.length) : 0, y = new Date().getFullYear(), exp = (Date.now() - new Date(y, 0, 1)) / (new Date(y + 1, 0, 1) - new Date(y, 0, 1)) * 100;
@@ -488,10 +507,10 @@ function vHome() {
   const dw = new Date().getDay(), wm = dw === 0 ? wk(t0) : dw === 1 ? wk(addD(t0, -1)) : null, wr = wm && get('reviews', hid('weekly' + wm)), wcard = wm && !(wr && !wr.deleted_at) ? `<a class="wkc" href="#review/weekly/${wm}"><span>📊</span><div><b>Your week in review</b><span class="m">See how the week went and plan the next one</span></div>${ico('chev', 'cv')}</a>` : '';
   const eod = get('reviews', hid('daily' + t0)), evs = dayEvents(t0), top = ts.filter(t => t.status === 'open').sort((a, b) => (b.carried_count > 0) - (a.carried_count > 0) || byPri(a, b)).slice(0, 3);
   const today3 = `<div class="qh"><h2>Today</h2><a href="#list/daily">See all ${ico('arrow')}</a></div>${evs.length || top.length ? `<div class="rows">${evs.map(e => eRow(e)).join('')}${top.map(tRow).join('')}</div>` : `<div class="empty"><div>${ts.length ? '🎉' : '🌤️'}</div><b>${ts.length ? 'All done for today' : 'Nothing planned yet'}</b><span>${ts.length ? 'Enjoy the rest of your day' : 'Tap ＋ to add a task, goal, event or routine'}</span></div>`}${left > top.length ? `<a class="m" href="#list/daily">+${left - top.length} more</a>` : ''}`;
-  return `<div class="gr"><div><h1>${h < 12 ? 'Good Morning!' : h < 18 ? 'Good Afternoon!' : 'Good Evening!'} 👋</h1><p>${sub}</p></div><a class="dp" href="#calendar">${ico('cal')}${new Date().toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric' })}</a></div>
+  return `<h1 style="margin:6px 0 12px">Goals</h1>
 <div class="pg">${MTN}<div class="pgt"><div class="pl">Overall Progress</div><div class="pn">${op}%</div><div class="pb"><i style="width:${op}%"></i></div><div class="pm">${msg}</div></div><a class="go" href="#list/${ann.length || !set.length ? 'annual' : 'weekly'}" aria-label="Open goals">${ico('chev')}</a></div>
-${wcard}${stuckCard()}${today3}
-<div class="lvs" style="margin-top:14px">${rows}</div>
+<div class="lvs">${rows}</div>
+<button class="b1" data-a="add" data-id="weekly" style="margin-top:6px;width:100%">＋ New goal</button>
 <div class="eod"><span class="stv">${ico('star')}</span><div class="eo"><b>Reflect on your day</b><span>${eod && !eod.deleted_at ? 'Written today ✓' : 'Take a moment to look back and plan tomorrow'}</span></div><a class="rvb" href="#reflect/${t0}">Reflect ${ico('arrow')}</a></div>`;
 }
 function vList(l, d) {
@@ -641,7 +660,7 @@ function vSearch() {
   return `<a class="bk" href="#home">‹ Home</a><h1>Search</h1><input id="q" placeholder="Search goals and tasks" autofocus><div id="qr"></div>`;
 }
 function vMore() {
-  const L = [['#routines', '🔁', 'Routines & habits', '#22b866'], ['#consistency', '🔥', 'Streaks & consistency', '#ff9f0a'], ['#journal', '📓', 'Journal', '#8b5cf6'], ['#reviews', '🧭', 'Weekly, monthly & annual reviews', '#30d158'], ['#search', '🔎', 'Search goals & tasks', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
+  const L = [['#analytics', '📊', 'Analytics', '#2f80ff'], ['#routines', '🔁', 'Routines & habits', '#22b866'], ['#consistency', '🔥', 'Streaks & consistency', '#ff9f0a'], ['#journal', '📓', 'Journal', '#8b5cf6'], ['#reviews', '🧭', 'Weekly, monthly & annual reviews', '#30d158'], ['#search', '🔎', 'Search goals & tasks', '#0a84ff'], ['#focus', '🎧', 'Focus mode', '#bf5af2'], ['#trash', '🗑️', 'Trash', '#8e8e93'], ['#backup', '💾', 'Backup, restore & conflicts' + (S.conf.length ? ` (${S.conf.length})` : ''), '#ff9f0a']];
   return `<h1>More</h1><div class="rows">${L.map(([h, ic, l, c]) => `<a class="row" href="${h}" style="color:var(--tx);--c:${c}"><span class="bd">${ic}</span><div class="gt"><b>${l}</b></div>›</a>`).join('')}</div>
 <div class="rw"><button class="b2" data-a="push">🔔 Notifications</button>${sb ? (S.uid && S.uid !== 'local' ? '<button class="b2" data-a="signout">Sign out</button>' : '<button class="b2" data-a="signin">Sign in</button>') : ''}</div>
 <p class="m">Notifications reach you even when the app is closed (after installing it to the Home Screen). ${sb ? '' : 'Supabase is not configured: data stays on this device only.'}</p><p class="m">Install: Safari → Share → Add to Home Screen.</p>`;
@@ -662,12 +681,12 @@ function onUser(u) {
   else if (S.uid && S.uid !== u.id) { TB.forEach(t => { S.d[t] = {}; S.dirty[t] = {}; S.pulled[t] = null; }); S.conf = []; } S.uid = u.id; save(); start(); }
 
 // ───────── router & actions ─────────
-const V = { routines: vRoutines, reflect: vReflect, home: vHome, list: vList, goal: vGoal, consistency: vCons, analytics: vAn, journal: vJournal, more: vMore, calendar: vCal, focus: vFocus, reviews: vRevs, review: vRev, trash: vTrash, backup: vBackup, search: vSearch };
+const V = { goals: vGoals, routines: vRoutines, reflect: vReflect, home: vHome, list: vList, goal: vGoal, consistency: vCons, analytics: vAn, journal: vJournal, more: vMore, calendar: vCal, focus: vFocus, reviews: vRevs, review: vRev, trash: vTrash, backup: vBackup, search: vSearch };
 function render(keep) {
   const [v, a, b] = (location.hash.slice(1) || 'home').split('/'), y = window.scrollY;
   document.body.classList.toggle('fx', v === 'focus');
   $('#app').innerHTML = (V[v] || vHome)(a, b);
-  const tab = { home: 'home', list: 'home', goal: 'home', focus: 'home', reflect: 'home', calendar: 'calendar', analytics: 'analytics' }[v] || 'more'; $$('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === tab)); updateBell();
+  const tab = { home: 'home', focus: 'home', reflect: 'home', goals: 'goals', list: 'goals', goal: 'goals', calendar: 'calendar' }[v] || 'more'; $$('#tabs a').forEach(x => x.classList.toggle('on', x.dataset.t === tab)); updateBell();
   if (v === 'backup') $('#imp').onchange = importFile;
   if (v === 'search') $('#q').oninput = e => { const q = e.target.value.toLowerCase(); $('#qr').innerHTML = q.length < 2 ? '' : `<div class="rows">${live('goals').filter(g => (g.title + ' ' + (g.description || '')).toLowerCase().includes(q)).map(gRow).join('')}${live('tasks').filter(t => (t.title + ' ' + (t.notes || '')).toLowerCase().includes(q)).map(tRow).join('')}</div>`; };
   if (keep !== true) { const ap = $('#app'); ap.classList.remove('enter'); void ap.offsetWidth; ap.classList.add('enter'); }
@@ -683,11 +702,12 @@ function importFile(e) {
 }
 const A = {
   tg: id => {
-    const t = get('tasks', id), was = t.status === 'done'; was ? undo(t) : setDone(t);
+    const t = get('tasks', id), was = t.status === 'done', onHome = (location.hash.replace('#', '').split('/')[0] || 'home') === 'home'; was ? undo(t) : setDone(t, onHome && U.hd && U.hd < today() ? U.hd : undefined);
     if (!was) { U.pop = id; buzz(12); } render(true); U.pop = null;
     const ts = dayTasks(today()); if (!was && ts.length && ts.every(x => x.status === 'done') && location.hash.replace('#', '').split('/')[0] !== 'goal') { burst(); toast('All done for today 🎉'); buzz([20, 40, 20]); }
   },
   tm: id => taskMenu(get('tasks', id)),
+  hd: d => { U.hd = d === today() ? null : d; render(true); }, addtk: d => quickTask({ due_date: d }),
   plus: () => menu('Add', [['✅  Task', () => quickTask()], ['🎯  Goal', () => quickGoal({})], ['📌  Event with reminder', () => eventForm(null, { event_date: today() })], ['🔁  Routine (repeats by itself)', () => routineForm()], ['🌙  Reflect on today', () => { location.hash = '#reflect/' + today(); }]]),
   push: () => {
     if (!sb || !S.uid || S.uid === 'local') return toast('Sign in first');
@@ -772,7 +792,7 @@ setInterval(() => {
 function start() { carry(); genRoutines(); render(); sync(); }
 chrome();
 (async function boot() {
-  const th = localStorage.getItem('gt_theme'); if (th) document.documentElement.dataset.theme = th; try { themeColor(); } catch (_) { }
+  const th = localStorage.getItem('gt_theme'); document.documentElement.dataset.theme = th || 'dark'; try { themeColor(); } catch (_) { }
   if (!C.SUPABASE_URL) { S.uid = S.uid || 'local'; save(); return start(); } // no cloud configured: local-only mode
   if (!sb) return S.uid ? start() : ($('#app').innerHTML = '<p class="card">Connect to the internet once to load the sync library, then reload.</p>');
   const { data } = await sb.auth.getSession();
